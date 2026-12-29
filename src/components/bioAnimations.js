@@ -270,8 +270,10 @@ export function drawPupilMorph(canvas, lightLevel, headTiltDeg) {
       ctx.fill();
     }
 
+    // Restore transform cleanly before specular highlight & label
+    ctx.restore();
+
     // Specular highlight
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.beginPath();
     ctx.arc(e.cx - r * 0.28, cy - r * 0.28, Math.max(2.5, r * 0.11), 0, Math.PI * 2);
@@ -285,7 +287,6 @@ export function drawPupilMorph(canvas, lightLevel, headTiltDeg) {
     ctx.fillStyle = '#9db0cb';
     ctx.font = '500 10px Inter, system-ui, sans-serif';
     ctx.fillText(e.sub, e.cx, h - 14);
-    ctx.restore();
   }
 }
 

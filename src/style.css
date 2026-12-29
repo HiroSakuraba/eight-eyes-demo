@@ -288,14 +288,13 @@ html, body {
 .viewport-hint {
   position: absolute;
   bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.66rem;
-  color: rgba(148, 163, 184, 0.58);
-  background: rgba(7, 11, 18, 0.48);
-  padding: 3px 10px;
+  left: 12px;
+  font-size: 0.65rem;
+  color: rgba(182, 197, 218, 0.68);
+  background: rgba(7, 11, 18, 0.58);
+  padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.10);
+  border: 1px solid rgba(165, 195, 230, 0.14);
   pointer-events: none;
   transition: opacity 0.45s ease;
   white-space: nowrap;
@@ -1283,21 +1282,31 @@ input[type="range"]::-webkit-slider-thumb:hover {
   }
   .animal-list {
     flex-direction: row;
+    align-items: center;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     gap: 6px;
     padding-bottom: 2px;
   }
   .animal-btn {
+    width: auto;
+    height: auto;
     min-width: auto;
     flex-shrink: 0;
-    padding: 6px 11px;
+    padding: 6px 12px;
     border-radius: 999px;
     border-color: var(--border);
     background: var(--surface);
+    justify-content: center;
+  }
+  .animal-btn.active {
+    box-shadow: none;
+    border-color: var(--cyan);
+    background: rgba(56, 189, 248, 0.20);
   }
   .animal-name {
     font-size: 0.78rem;
+    white-space: nowrap;
   }
   .animal-mech {
     display: none;

@@ -31,16 +31,16 @@ function makeLabelSprite(text, color = '#e2e8f0') {
   tex.minFilter = THREE.LinearFilter;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(pw * 0.0046, ph * 0.0046, 1);
+  // Goldilocks scale: crisp & readable on both desktop and mobile without crowding
+  sprite.scale.set(pw * 0.0062, ph * 0.0062, 1);
   sprite.renderOrder = 20;
   return sprite;
 }
 
 // Helper: create a 3D cutaway revolved shell around the X-axis (revolving XY profile points)
 // Open side faces +Z so camera sees straight into the cross-section.
+// phi ∈ [PI/2, 3*PI/2] guarantees cos(phi) <= 0 => strictly back half z <= 0!
 function makeCutawayArcShell(cx, rInner, rOuter, thetaStart, thetaEnd, segments, mat, depthZ = 1.65) {
-  const halfAngle = Math.PI; // back half shell (z <= 0)
-  // Build lathe around Y, then rotate Z by -90 deg so lathe axis = X
   const pts = [];
   for (let i = 0; i <= segments; i++) {
     const a = thetaStart + (i / segments) * (thetaEnd - thetaStart);
@@ -50,32 +50,32 @@ function makeCutawayArcShell(cx, rInner, rOuter, thetaStart, thetaEnd, segments,
     const a = thetaStart + (i / segments) * (thetaEnd - thetaStart);
     pts.push(new THREE.Vector2(Math.sin(a) * rInner, Math.cos(a) * rInner));
   }
-  const geo = new THREE.LatheGeometry(pts, 28, Math.PI, halfAngle);
-  // Rotate so lathe's Y axis aligns with +X and open cut faces +Z
+  const geo = new THREE.LatheGeometry(pts, 32, Math.PI * 0.5, Math.PI);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.z = -Math.PI * 0.5;
   mesh.position.x = cx;
-  // Slightly scale along Z for a nice deep cutaway without colliding with rays
   mesh.scale.z = Math.min(1.0, depthZ / Math.max(rOuter, 0.5));
   return mesh;
 }
 
-// Build a crisp 3D curved ribbon for the cross-section retina arc (lying just behind z=0)
+// Build a crisp 3D curved ribbon for the cross-section retina arc (strictly back half z <= 0)
 function makeRetinaBand(cx, radius, angHalf, segments, mat, depth = 1.2, facingRight = true) {
-  // LatheGeometry back half around X
   const pts = [];
   const baseAng = facingRight ? 0 : Math.PI;
   const rIn = Math.max(0.05, radius - 0.045);
   const rOut = radius + 0.045;
+  // Use 0..angHalf around the +X axis (symmetric in 3D via Lathe revolution!)
+  const aStart = facingRight ? 0 : Math.PI - angHalf;
+  const aEnd = facingRight ? angHalf : Math.PI;
   for (let i = 0; i <= segments; i++) {
-    const a = baseAng - angHalf + (i / segments) * (angHalf * 2);
+    const a = aStart + (i / segments) * (aEnd - aStart);
     pts.push(new THREE.Vector2(Math.sin(a) * rOut, Math.cos(a) * rOut));
   }
   for (let i = segments; i >= 0; i--) {
-    const a = baseAng - angHalf + (i / segments) * (angHalf * 2);
+    const a = aStart + (i / segments) * (aEnd - aStart);
     pts.push(new THREE.Vector2(Math.sin(a) * rIn, Math.cos(a) * rIn));
   }
-  const geo = new THREE.LatheGeometry(pts, 24, Math.PI, Math.PI);
+  const geo = new THREE.LatheGeometry(pts, 28, Math.PI * 0.5, Math.PI);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.z = -Math.PI * 0.5;
   mesh.position.x = cx;
@@ -453,10 +453,10 @@ export class EyeScene {
     // Curved cutaway iris diaphragm ring (cleanly matches the circular scleral cup)
     this.eyeGroup.add(makeIrisCollar(g.pupilX, g.pupilHalf, 1.56, this.mats.iris));
 
-    // Translucent spherical ball lens (cutaway hemisphere + front glass rim)
-    const lensGeo = new THREE.SphereGeometry(g.lensR, 36, 28, Math.PI, Math.PI);
+    // Translucent spherical ball lens (strictly back half z <= 0 + crisp rim)
+    const lensGeo = new THREE.SphereGeometry(g.lensR, 32, 24, Math.PI, Math.PI);
     const lensMesh = new THREE.Mesh(lensGeo, this.mats.glassLens);
-    lensMesh.position.set(g.lensCx, 0, -0.02);
+    lensMesh.position.set(g.lensCx, 0, 0);
     this.eyeGroup.add(lensMesh);
     // Crisp cross-section lens rim ring
     const rim = new THREE.Mesh(
@@ -484,7 +484,7 @@ export class EyeScene {
     // Golden retina lining
     this.eyeGroup.add(makeRetinaBand(g.globeCx, g.retR, 0.96, 28, this.mats.retina, 1.25, true));
 
-    // Prominent curved cornea dome on front
+    // Prominent curved cornea dome on front (strictly back half z <= 0)
     const cGeo = new THREE.LatheGeometry(
       (() => {
         const pts = [];
@@ -498,7 +498,7 @@ export class EyeScene {
         }
         return pts;
       })(),
-      24, Math.PI, Math.PI
+      28, Math.PI * 0.5, Math.PI
     );
     const cornea = new THREE.Mesh(cGeo, this.mats.corneaGlass);
     cornea.rotation.z = -Math.PI * 0.5;

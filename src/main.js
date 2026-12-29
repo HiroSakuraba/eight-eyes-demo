@@ -24,7 +24,7 @@ import {
 // ---------- Shared Renderer ----------
 const canvas = document.getElementById('main-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 
@@ -455,7 +455,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (currentMode === 'vision' && el.chkCompare.checked) {
     draggingSplit = true;
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
     updateSplitFromPointer(e.clientX);
     return;
   }
@@ -464,7 +464,7 @@ canvas.addEventListener('pointerdown', (e) => {
     dragging3DSource = true;
     eyeScene.controls.enabled = false;
     canvas.style.cursor = 'ns-resize';
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
   }
 }, { passive: true });
 
