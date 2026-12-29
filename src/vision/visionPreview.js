@@ -38,6 +38,7 @@ const FRAG = /* glsl */ `
   uniform int uCompare;        // 0 or 1
   uniform int uInvert;         // 0 or 1
   uniform int uPolarize;       // 0 or 1
+  uniform float uIrBlend;      // 0..1 Pit Viper / Python thermal IR pit overlay
   uniform int uScallopRetina;  // 0 = proximal (image), 1 = distal (motion off-response)
   uniform sampler2D uCustomTex;
   uniform int uUseCustom;
@@ -490,12 +491,29 @@ const FRAG = /* glsl */ `
     // Optional Polarization Vision overlay (highlights E-vector angle in shimmering false-color bands)
     if (uPolarize == 1) {
       float deg = pol.x;
-      // Only animals with known polarization sensitivity (Octopus, Bee, Moth, Scallop, Lobster) strongly show it
       float sensitivity = (mode == 2 || mode == 4 || mode == 7) ? 0.92 :
                           (mode == 5 || mode == 6) ? 0.65 : 0.14;
       float band = 0.5 + 0.5 * cos(pol.y * 2.0 + sin(uv.x * 12.0 + uv.y * 9.0) * 0.25);
       vec3 polCol = mix(vec3(0.08, 0.92, 0.85), vec3(0.95, 0.28, 0.88), band);
       col = mix(col, polCol, deg * sensitivity * 0.68);
+    }
+
+    // Optional Pit Viper / Python Thermal IR Pit Overlay (5-10 um warm-blooded prey heat map!)
+    if (uIrBlend > 0.01) {
+      vec2 p = uv * 2.0 - 1.0;
+      float asp = uResolution.x / max(uResolution.y, 1.0);
+      vec2 wp = vec2(p.x * min(asp, 1.78), p.y);
+      // Warm-blooded moving mouse/prey silhouette + glowing ambient heat gradient
+      vec2 prey = wp - vec2(sin(uTime * 1.15) * 0.72, -0.34 + abs(sin(uTime * 2.3)) * 0.07);
+      float bodyHeat = exp(-dot(prey / vec2(0.16, 0.10), prey / vec2(0.16, 0.10)) * 1.6);
+      float headHeat = exp(-dot((prey - vec2(cos(uTime * 1.15) >= 0.0 ? 0.15 : -0.15, 0.04)) / vec2(0.08, 0.07), (prey - vec2(cos(uTime * 1.15) >= 0.0 ? 0.15 : -0.15, 0.04)) / vec2(0.08, 0.07)) * 2.0);
+      float sceneWarm = clamp(dot(bands.rgb, vec3(0.35, 0.28, 0.12)) * 0.45, 0.0, 0.55);
+      float heat = clamp(sceneWarm + bodyHeat * 0.95 + headHeat * 0.85, 0.0, 1.0);
+      // Ironbow scientific thermal palette (indigo -> magenta -> orange -> yellow-white)
+      vec3 irCol = mix(vec3(0.07, 0.03, 0.22), vec3(0.68, 0.10, 0.58), smoothstep(0.0, 0.42, heat));
+      irCol = mix(irCol, vec3(0.98, 0.48, 0.06), smoothstep(0.38, 0.74, heat));
+      irCol = mix(irCol, vec3(1.0, 0.98, 0.72), smoothstep(0.72, 1.0, heat));
+      col = mix(col, irCol, uIrBlend);
     }
 
     float vig = smoothstep(1.22, 0.55, length(uv * 2.0 - 1.0));
@@ -551,6 +569,7 @@ export class VisionPreview {
       uCompare: { value: 1 },
       uInvert: { value: 0 },
       uPolarize: { value: 0 },
+      uIrBlend: { value: 0.0 },
       uScallopRetina: { value: 0 },
       uCustomTex: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },
       uUseCustom: { value: 0 },
@@ -591,6 +610,7 @@ export class VisionPreview {
     if (p.compare !== undefined) this.uniforms.uCompare.value = p.compare ? 1 : 0;
     if (p.invert !== undefined) this.uniforms.uInvert.value = p.invert ? 1 : 0;
     if (p.polarize !== undefined) this.uniforms.uPolarize.value = p.polarize ? 1 : 0;
+    if (p.irBlend !== undefined) this.uniforms.uIrBlend.value = p.irBlend;
     if (p.scallopRetina !== undefined) this.uniforms.uScallopRetina.value = p.scallopRetina ? 1 : 0;
   }
 

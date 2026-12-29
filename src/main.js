@@ -12,6 +12,14 @@ import {
 } from './hearing/hearingScene.js';
 import { drawRadarChart, CHALLENGES } from './components/widgets.js';
 import { SPECIES_ATLAS } from './data/speciesAtlas.js';
+import {
+  drawCffRace,
+  drawHearingSweep,
+  drawPupilMorph,
+  drawLambdaScan,
+  drawSixthSenses,
+  wavelengthToRgb,
+} from './components/bioAnimations.js';
 
 // ---------- Shared Renderer ----------
 const canvas = document.getElementById('main-canvas');
@@ -46,6 +54,14 @@ let quizAnswered = 0;
 let activeAtlasSpecies = null;
 let atlasGroup = 'All';
 
+// Bio-Lab animations state
+let labOpen = false;
+let labTab = 'cff';
+let labTime = 0;
+let labCffPlaying = true;
+let labSweepAuto = true;
+let labLamAuto = true;
+
 // Log mapping for frequency slider (0..1000 → 5 Hz .. 300,000 Hz)
 const LOG_MIN = Math.log10(5);
 const LOG_MAX = Math.log10(300000);
@@ -59,6 +75,32 @@ const el = {
   modeTabs: document.querySelectorAll('.mode-tab'),
   btnTour: document.getElementById('btn-tour'),
   btnQuiz: document.getElementById('btn-quiz'),
+  btnLab: document.getElementById('btn-lab'),
+  labBackdrop: document.getElementById('lab-backdrop'),
+  labClose: document.getElementById('lab-close'),
+  labTabs: document.querySelectorAll('#lab-tabs .btn-chip'),
+  labCanvas: document.getElementById('lab-canvas'),
+  labCaption: document.getElementById('lab-caption'),
+  labCtrlCff: document.getElementById('lab-ctrl-cff'),
+  labCtrlSweep: document.getElementById('lab-ctrl-sweep'),
+  labCtrlPupils: document.getElementById('lab-ctrl-pupils'),
+  labCtrlLambda: document.getElementById('lab-ctrl-lambda'),
+  labCtrlSixth: document.getElementById('lab-ctrl-sixth'),
+  slLabSpeed: document.getElementById('sl-lab-speed'),
+  btnLabCffPlay: document.getElementById('btn-lab-cff-play'),
+  btnLabSweepPlay: document.getElementById('btn-lab-sweep-play'),
+  slLabSweep: document.getElementById('sl-lab-sweep'),
+  valLabSweep: document.getElementById('val-lab-sweep'),
+  valLabListeners: document.getElementById('val-lab-listeners'),
+  slLabLight: document.getElementById('sl-lab-light'),
+  slLabTilt: document.getElementById('sl-lab-tilt'),
+  valLabTilt: document.getElementById('val-lab-tilt'),
+  btnLabLamPlay: document.getElementById('btn-lab-lam-play'),
+  slLabLam: document.getElementById('sl-lab-lam'),
+  labSwatch: document.getElementById('lab-swatch'),
+  valLabLam: document.getElementById('val-lab-lam'),
+  slIr: document.getElementById('sl-ir'),
+  valIr: document.getElementById('val-ir'),
   btnAtlas: document.getElementById('btn-atlas'),
   atlasBackdrop: document.getElementById('atlas-backdrop'),
   atlasClose: document.getElementById('atlas-close'),
@@ -547,6 +589,7 @@ function updateVisionUI() {
     focus: +el.slVisionFocus.value,
     compare: el.chkCompare.checked,
     polarize: el.chkPolarize.checked,
+    irBlend: +el.slIr.value / 100,
     scallopRetina: !activeAtlasSpecies && currentAnimalId === 'scallop' && el.chkScallopDistal.checked,
     invert: el.chkInvert.checked,
   });
@@ -580,6 +623,10 @@ el.slVisionFocus.addEventListener('input', () => {
 });
 el.chkCompare.addEventListener('change', updateVisionUI);
 el.chkPolarize.addEventListener('change', updateVisionUI);
+el.slIr.addEventListener('input', () => {
+  el.valIr.textContent = `${el.slIr.value}%`;
+  updateVisionUI();
+});
 el.chkScallopDistal.addEventListener('change', updateVisionUI);
 el.chkInvert.addEventListener('change', updateVisionUI);
 
@@ -729,6 +776,14 @@ function renderAtlas() {
       document.querySelectorAll('.animal-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.id === s.eyeModel);
       });
+      // Automatically showcase thermal IR overlay for Pit viper & Python!
+      if (s.id === 'pitviper' || s.id === 'python') {
+        el.slIr.value = 65;
+        el.valIr.textContent = '65%';
+      } else {
+        el.slIr.value = 0;
+        el.valIr.textContent = '0%';
+      }
       el.atlasBackdrop.classList.add('hidden');
       setMode('vision');
       el.specCff.textContent = `${s.cff}${s.est ? ' (est.)' : ''}`;
@@ -880,11 +935,109 @@ selectAnimal('nautilus');
 setMode('optics');
 handleResize();
 
+// ---------- Bio-Lab Interactive Animations Controller ----------
+const LAB_CAPTIONS = {
+  cff: 'All six lanes track the exact same moving target simultaneously, quantized to each species’ published CFF (Turtle ~18 Hz vs Dragonfly ~280 Hz).',
+  sweep: 'A log-scale playhead sweeps from 0.5 Hz (Pigeon infrasound) to 300 kHz (Wax moth bat-evasion ultrasound). Highlighted bars can hear the current pitch!',
+  pupils: 'Dim the light to watch Cat/Viper slit pupils widen with green tapetum eye-shine. Tilt the head to watch Goat/Horse pupils counter-rotate level with the horizon!',
+  lambda: 'Watch which photoreceptors fire as a rainbow beam sweeps from UV (300 nm) to deep red (700 nm). Notice Bee & Garter Snake glow in UV; Turtle reaches 617 nm red!',
+  sixth: 'Bonus non-standard senses from the 26-species atlas: Shark microvolt electro-pores, Alligator jaw ripple domes, Owl asymmetric ear timing, and Chameleon turret lock.',
+};
+
+const SWEEP_MIN = Math.log10(0.5);
+const SWEEP_MAX = Math.log10(300000);
+const sweepSliderToHz = (v) => 10 ** (SWEEP_MIN + (v / 1000) * (SWEEP_MAX - SWEEP_MIN));
+
+function switchLabTab(tab) {
+  labTab = tab;
+  el.labTabs.forEach((b) => b.classList.toggle('active', b.dataset.lab === tab));
+  el.labCtrlCff.classList.toggle('hidden', tab !== 'cff');
+  el.labCtrlSweep.classList.toggle('hidden', tab !== 'sweep');
+  el.labCtrlPupils.classList.toggle('hidden', tab !== 'pupils');
+  el.labCtrlLambda.classList.toggle('hidden', tab !== 'lambda');
+  el.labCtrlSixth.classList.toggle('hidden', tab !== 'sixth');
+  el.labCaption.textContent = LAB_CAPTIONS[tab];
+}
+
+el.btnLab.addEventListener('click', () => {
+  labOpen = true;
+  el.labBackdrop.classList.remove('hidden');
+  switchLabTab(labTab);
+});
+el.labClose.addEventListener('click', () => {
+  labOpen = false;
+  el.labBackdrop.classList.add('hidden');
+});
+el.labBackdrop.addEventListener('click', (e) => {
+  if (e.target === el.labBackdrop) {
+    labOpen = false;
+    el.labBackdrop.classList.add('hidden');
+  }
+});
+el.labTabs.forEach((b) => b.addEventListener('click', () => switchLabTab(b.dataset.lab)));
+
+el.btnLabCffPlay.addEventListener('click', () => {
+  labCffPlaying = !labCffPlaying;
+  el.btnLabCffPlay.textContent = labCffPlaying ? 'Pause' : 'Play';
+  el.btnLabCffPlay.classList.toggle('active', labCffPlaying);
+});
+el.btnLabSweepPlay.addEventListener('click', () => {
+  labSweepAuto = !labSweepAuto;
+  el.btnLabSweepPlay.classList.toggle('active', labSweepAuto);
+});
+el.slLabSweep.addEventListener('input', () => {
+  labSweepAuto = false;
+  el.btnLabSweepPlay.classList.remove('active');
+});
+el.btnLabLamPlay.addEventListener('click', () => {
+  labLamAuto = !labLamAuto;
+  el.btnLabLamPlay.classList.toggle('active', labLamAuto);
+});
+el.slLabLam.addEventListener('input', () => {
+  labLamAuto = false;
+  el.btnLabLamPlay.classList.remove('active');
+});
+
+function tickBioLab(dt) {
+  if (!labOpen) return;
+  if (labCffPlaying) labTime += dt;
+
+  if (labTab === 'cff') {
+    drawCffRace(el.labCanvas, labTime, +el.slLabSpeed.value);
+  } else if (labTab === 'sweep') {
+    if (labSweepAuto) {
+      const v = ((+el.slLabSweep.value) + dt * 115) % 1000;
+      el.slLabSweep.value = Math.round(v);
+    }
+    const f = sweepSliderToHz(+el.slLabSweep.value);
+    el.valLabSweep.textContent = formatFreq(f);
+    const active = drawHearingSweep(el.labCanvas, f);
+    el.valLabListeners.textContent = `${active} / 12 hearing`;
+  } else if (labTab === 'pupils') {
+    const tilt = +el.slLabTilt.value;
+    el.valLabTilt.textContent = `${tilt}° (Goat stays level!)`;
+    drawPupilMorph(el.labCanvas, +el.slLabLight.value, tilt);
+  } else if (labTab === 'lambda') {
+    if (labLamAuto) {
+      let nm = +el.slLabLam.value + dt * 55;
+      if (nm > 700) nm = 300;
+      el.slLabLam.value = Math.round(nm);
+    }
+    const nm = +el.slLabLam.value;
+    el.valLabLam.textContent = `${nm} nm${nm < 380 ? ' (UV)' : ''}`;
+    el.labSwatch.style.background = wavelengthToRgb(nm);
+    drawLambdaScan(el.labCanvas, nm);
+  } else {
+    drawSixthSenses(el.labCanvas, labTime);
+  }
+}
+
 // ---------- Main Loop ----------
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  tickBioLab(dt);
 
   if (currentMode === 'optics') {
     eyeScene.update(dt);

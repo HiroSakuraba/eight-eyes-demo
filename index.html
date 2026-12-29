@@ -32,6 +32,7 @@
       </nav>
 
       <div class="topbar-actions">
+        <button class="btn-top lab" id="btn-lab" title="Open 6 interactive bio-animations">⚡ Bio-Lab</button>
         <button class="btn-top" id="btn-atlas" title="Browse 26-species sensory atlas">☰ Atlas</button>
         <button class="btn-top" id="btn-tour" title="Start guided 8-step tour">▸ Tour</button>
         <button class="btn-top accent" id="btn-quiz" title="Interactive mini-challenges">★ Quiz</button>
@@ -252,6 +253,14 @@
               <input type="range" id="sl-vision-focus" min="0" max="1" step="0.02" value="0.55" />
             </div>
 
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-ir">Thermal IR Pit Overlay (Viper / Python)</label>
+                <span class="mono" id="val-ir">0%</span>
+              </div>
+              <input type="range" id="sl-ir" min="0" max="100" step="1" value="0" />
+            </div>
+
             <div class="toggle-row">
               <label class="toggle-label">
                 <input type="checkbox" id="chk-compare" checked />
@@ -427,6 +436,62 @@
           </section>
         </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- Bio-Lab: 6 Interactive Sensory Animations Modal -->
+  <div class="quiz-backdrop hidden" id="lab-backdrop">
+    <div class="lab-card" role="dialog" aria-modal="true" aria-labelledby="lab-title">
+      <div class="atlas-head">
+        <div>
+          <span class="badge-principle">Live Animations</span>
+          <h3 id="lab-title">Bio-Lab: See &amp; Hear the Data</h3>
+        </div>
+        <button class="btn-chip" id="lab-close">✕</button>
+      </div>
+      <div class="lab-tabs" id="lab-tabs">
+        <button class="btn-chip active" data-lab="cff">CFF Race</button>
+        <button class="btn-chip" data-lab="sweep">Hearing Sweep</button>
+        <button class="btn-chip" data-lab="pupils">Pupils &amp; Tilt</button>
+        <button class="btn-chip" data-lab="lambda">λ Rainbow Scan</button>
+        <button class="btn-chip" data-lab="sixth">6th Senses</button>
+      </div>
+
+      <canvas id="lab-canvas" class="lab-canvas" width="760" height="320"></canvas>
+
+      <div class="lab-controls" id="lab-ctrl-cff">
+        <label>Target Speed <input type="range" id="sl-lab-speed" min="0.4" max="2.2" step="0.1" value="1.0" /></label>
+        <button class="btn-chip active" id="btn-lab-cff-play">Pause</button>
+        <span class="mono" style="margin-left:auto;color:#38bdf8;">Slower CFF = choppier + smear</span>
+      </div>
+
+      <div class="lab-controls hidden" id="lab-ctrl-sweep">
+        <button class="btn-chip active" id="btn-lab-sweep-play">Auto Sweep</button>
+        <label>Freq <input type="range" id="sl-lab-sweep" min="0" max="1000" step="1" value="400" /></label>
+        <span class="mono" id="val-lab-sweep" style="color:#34d399;">100 Hz</span>
+        <span class="mono" id="val-lab-listeners" style="margin-left:auto;color:#fbbf24;">— listening</span>
+      </div>
+
+      <div class="lab-controls hidden" id="lab-ctrl-pupils">
+        <label>Light Level <input type="range" id="sl-lab-light" min="0" max="1" step="0.02" value="0.55" /></label>
+        <label>Head Tilt <input type="range" id="sl-lab-tilt" min="-45" max="45" step="1" value="0" /></label>
+        <span class="mono" id="val-lab-tilt" style="margin-left:auto;color:#fbbf24;">0° (Goat stays level!)</span>
+      </div>
+
+      <div class="lab-controls hidden" id="lab-ctrl-lambda">
+        <button class="btn-chip active" id="btn-lab-lam-play">Auto Scan</button>
+        <label>λ <input type="range" id="sl-lab-lam" min="300" max="700" step="1" value="480" /></label>
+        <div class="lab-swatch" id="lab-swatch"></div>
+        <span class="mono" id="val-lab-lam" style="color:#38bdf8;">480 nm</span>
+      </div>
+
+      <div class="lab-controls hidden" id="lab-ctrl-sixth">
+        <span class="mono" style="color:#34d399;">Live 2×2: Shark µV pores · Alligator water ripples · Owl Δt ears · Chameleon stereo lock</span>
+      </div>
+
+      <p class="lab-caption" id="lab-caption">
+        All six lanes track the exact same moving target simultaneously, quantized to each species’ published CFF (turtle 18 Hz vs dragonfly 280 Hz).
+      </p>
     </div>
   </div>
 
