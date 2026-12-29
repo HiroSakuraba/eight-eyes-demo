@@ -364,6 +364,44 @@ html, body {
 .swatch.pink { background: var(--pink); }
 .swatch.cyan { background: var(--cyan); }
 .swatch.amber { background: var(--amber); }
+.swatch.green { background: var(--green); }
+
+.scene-pills {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ui-select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 0.75rem;
+  outline: none;
+  cursor: pointer;
+}
+.ui-select:focus {
+  border-color: var(--border-strong);
+}
+
+#scope-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: rgba(6, 10, 17, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 6px;
+}
+
+.btn-chip.active {
+  background: rgba(125, 211, 252, 0.16);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
 
 .vision-note {
   margin-top: 6px;

@@ -158,6 +158,25 @@
 
             <div class="control-group">
               <div class="ctrl-row">
+                <label>Scene Preset</label>
+              </div>
+              <div class="scene-pills" id="scene-pills">
+                <button class="pill active" data-scene="0">Test Chart</button>
+                <button class="pill" data-scene="1">Meadow</button>
+                <button class="pill" data-scene="2">Deep Ocean</button>
+                <button class="pill" data-scene="3">Moonlit Night</button>
+              </div>
+            </div>
+
+            <div class="control-group" id="ctrl-compare-pick">
+              <div class="ctrl-row">
+                <label for="sel-compare">Left Compare Eye</label>
+              </div>
+              <select id="sel-compare" class="ui-select"></select>
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
                 <label for="sl-strobe">Beacon Flicker Rate</label>
                 <span class="mono" id="val-strobe">60 Hz</span>
               </div>
@@ -175,7 +194,7 @@
 
             <div class="control-group">
               <div class="ctrl-row">
-                <label for="sl-split">Compare Split (Human | Animal)</label>
+                <label for="sl-split">Compare Split (drag canvas too)</label>
                 <span class="mono" id="val-split">45%</span>
               </div>
               <input type="range" id="sl-split" min="0" max="100" step="1" value="45" />
@@ -192,7 +211,19 @@
             <div class="toggle-row">
               <label class="toggle-label">
                 <input type="checkbox" id="chk-compare" checked />
-                <span>Side-by-side Human reference</span>
+                <span>Split-screen comparison</span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-polarize" />
+                <span>Polarized light overlay</span>
+              </label>
+            </div>
+            <div class="toggle-row hidden" id="row-scallop-retina">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-scallop-distal" />
+                <span>Scallop distal retina (motion off-response)</span>
               </label>
             </div>
             <div class="toggle-row">
@@ -225,19 +256,24 @@
 
             <div class="control-group">
               <div class="ctrl-row">
+                <label>Bio-Acoustic Stimulus</label>
+              </div>
+              <div class="preset-row" id="stim-presets">
+                <button class="btn-chip active" data-preset="manual">Manual</button>
+                <button class="btn-chip" data-preset="thump">Predator Thump</button>
+                <button class="btn-chip" data-preset="ripple">Ripple Burst</button>
+                <button class="btn-chip" data-preset="waggle">Waggle Dance</button>
+                <button class="btn-chip" data-preset="bat">Bat Chirp</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
                 <label for="sl-freq">Stimulus Frequency</label>
                 <span class="mono" id="val-freq">100 Hz</span>
               </div>
               <!-- Log scale 0..1000 mapped to 5 Hz .. 300,000 Hz -->
               <input type="range" id="sl-freq" min="0" max="1000" step="1" value="272" />
-            </div>
-
-            <div class="preset-row">
-              <button class="btn-chip" data-freq="40">40 Hz</button>
-              <button class="btn-chip" data-freq="200">200 Hz</button>
-              <button class="btn-chip" data-freq="300">300 Hz</button>
-              <button class="btn-chip" data-freq="80000">80 kHz</button>
-              <button class="btn-chip" data-freq="220000">220 kHz</button>
             </div>
 
             <div class="control-group">
@@ -246,6 +282,33 @@
                 <span class="mono" id="val-amp">0.65</span>
               </div>
               <input type="range" id="sl-amp" min="0.05" max="1.60" step="0.02" value="0.65" />
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-dist">Source Distance</label>
+                <span class="mono" id="val-dist">5.6</span>
+              </div>
+              <input type="range" id="sl-dist" min="2.2" max="9.5" step="0.1" value="5.6" />
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-angle">Source Angle</label>
+                <span class="mono" id="val-angle">0°</span>
+              </div>
+              <input type="range" id="sl-angle" min="-90" max="90" step="1" value="0" />
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sel-wave">Propagation Model</label>
+              </div>
+              <select id="sel-wave" class="ui-select">
+                <option value="auto">Auto (Sensor Default)</option>
+                <option value="particle">Particle Motion (1/r² near-field)</option>
+                <option value="pressure">Pressure Wave (1/r far-field)</option>
+              </select>
             </div>
 
             <div class="toggle-row audio-row">
@@ -260,6 +323,19 @@
               <div class="readout-box">
                 <span class="readout-k">State</span>
                 <span class="readout-v mono" id="hear-state">Below</span>
+              </div>
+            </div>
+
+            <!-- Docked Live Oscilloscope -->
+            <div class="panel-graph-card">
+              <div class="inset-header">
+                <span>Live Waveform</span>
+                <span class="mono" id="scope-phase">Stim vs Resp</span>
+              </div>
+              <canvas id="scope-canvas" width="264" height="62"></canvas>
+              <div class="inset-legend">
+                <span><i class="swatch pink"></i>Stimulus</span>
+                <span><i class="swatch green"></i>Sensor</span>
               </div>
             </div>
 

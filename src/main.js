@@ -3,7 +3,13 @@ import * as THREE from 'three';
 import { ANIMALS, ANIMAL_MAP } from './data/animals.js';
 import { EyeScene, drawRetinaGraph } from './optics/eyeScene.js';
 import { VisionPreview, drawSpectrumCanvas } from './vision/visionPreview.js';
-import { HearingScene, SENSOR_INFO, drawTuningCanvas } from './hearing/hearingScene.js';
+import {
+  HearingScene,
+  SENSOR_INFO,
+  STIMULUS_PRESETS,
+  drawTuningCanvas,
+  drawOscilloscopeCanvas,
+} from './hearing/hearingScene.js';
 
 // ---------- Shared Renderer ----------
 const canvas = document.getElementById('main-canvas');
@@ -20,6 +26,9 @@ const hearingScene = new HearingScene(canvas);
 // ---------- App State ----------
 let currentMode = 'optics'; // 'optics' | 'vision' | 'hearing'
 let currentAnimalId = 'nautilus';
+let currentLeftAnimalId = 'human';
+let currentSceneId = 0;
+let draggingSplit = false;
 
 // Helper: log mapping for frequency slider (0..1000 → 5 Hz .. 300,000 Hz)
 const LOG_MIN = Math.log10(5);
@@ -36,11 +45,12 @@ const el = {
   badgeAnimal: document.getElementById('badge-animal'),
   viewportHint: document.getElementById('viewport-hint'),
 
-  // Overlays
+  // Docked Graphs / Overlays
   retinaInset: document.getElementById('retina-inset'),
   retinaGraph: document.getElementById('retina-graph'),
   sepStatus: document.getElementById('sep-status'),
   visionLabels: document.getElementById('vision-labels'),
+  vlabelLeft: document.getElementById('vlabel-left'),
   vlabelRight: document.getElementById('vlabel-right'),
   visionLegend: document.getElementById('vision-legend'),
   visionCffTag: document.getElementById('vision-cff-tag'),
@@ -48,6 +58,7 @@ const el = {
   visionNote: document.getElementById('vision-note'),
   hearingInset: document.getElementById('hearing-inset'),
   tuningCanvas: document.getElementById('tuning-canvas'),
+  scopeCanvas: document.getElementById('scope-canvas'),
   hearingStatus: document.getElementById('hearing-status'),
 
   // Animal info
@@ -85,6 +96,9 @@ const el = {
   opticsKeypoints: document.getElementById('optics-keypoints'),
 
   // Vision inputs
+  scenePills: document.querySelectorAll('#scene-pills .pill'),
+  selCompare: document.getElementById('sel-compare'),
+  ctrlComparePick: document.getElementById('ctrl-compare-pick'),
   slStrobe: document.getElementById('sl-strobe'),
   valStrobe: document.getElementById('val-strobe'),
   strobeHint: document.getElementById('strobe-hint'),
@@ -95,21 +109,30 @@ const el = {
   slVisionFocus: document.getElementById('sl-vision-focus'),
   valVisionFocus: document.getElementById('val-vision-focus'),
   chkCompare: document.getElementById('chk-compare'),
+  chkPolarize: document.getElementById('chk-polarize'),
+  rowScallopRetina: document.getElementById('row-scallop-retina'),
+  chkScallopDistal: document.getElementById('chk-scallop-distal'),
   chkInvert: document.getElementById('chk-invert'),
 
   // Hearing inputs
-  sensorPills: document.querySelectorAll('.pill'),
+  sensorPills: document.querySelectorAll('#sensor-pills .pill'),
+  stimPresets: document.querySelectorAll('#stim-presets .btn-chip'),
   slFreq: document.getElementById('sl-freq'),
   valFreq: document.getElementById('val-freq'),
   slAmp: document.getElementById('sl-amp'),
   valAmp: document.getElementById('val-amp'),
+  slDist: document.getElementById('sl-dist'),
+  valDist: document.getElementById('val-dist'),
+  slAngle: document.getElementById('sl-angle'),
+  valAngle: document.getElementById('val-angle'),
+  selWave: document.getElementById('sel-wave'),
   btnAudio: document.getElementById('btn-audio'),
   hearResp: document.getElementById('hear-resp'),
   hearState: document.getElementById('hear-state'),
   hearingDesc: document.getElementById('hearing-desc'),
 };
 
-// ---------- Build Animal Rail ----------
+// ---------- Populate Animal Rail & Compare Picker ----------
 for (const animal of ANIMALS) {
   const btn = document.createElement('button');
   btn.className = 'animal-btn';
@@ -123,6 +146,12 @@ for (const animal of ANIMALS) {
   `;
   btn.addEventListener('click', () => selectAnimal(animal.id));
   el.animalList.appendChild(btn);
+
+  const opt = document.createElement('option');
+  opt.value = animal.id;
+  opt.textContent = `${animal.name} (${animal.tag})`;
+  if (animal.id === currentLeftAnimalId) opt.selected = true;
+  el.selCompare.appendChild(opt);
 }
 
 // ---------- Mode Switching ----------
@@ -138,9 +167,9 @@ function setMode(mode) {
     t.setAttribute('aria-selected', String(active));
   });
 
-  // Enable OrbitControls only for the active 3D scene
   eyeScene.controls.enabled = mode === 'optics';
   hearingScene.controls.enabled = mode === 'hearing';
+  canvas.style.cursor = mode === 'vision' ? 'ew-resize' : 'grab';
 
   el.ctrlOptics.classList.toggle('hidden', mode !== 'optics');
   el.ctrlVision.classList.toggle('hidden', mode !== 'vision');
@@ -155,11 +184,11 @@ function setMode(mode) {
     el.viewportHint.textContent = 'Drag to orbit · Scroll to zoom';
     updateBadge(ANIMAL_MAP[currentAnimalId]);
   } else if (mode === 'vision') {
-    el.viewportHint.textContent = 'Drag Compare Split slider · Watch strobe vs CFF';
+    el.viewportHint.textContent = 'Drag divider on canvas to compare eyes';
     updateVisionUI();
     updateBadge(ANIMAL_MAP[currentAnimalId]);
   } else {
-    el.viewportHint.textContent = 'Drag to orbit 3D sensor · Sweep frequency';
+    el.viewportHint.textContent = 'Drag to orbit 3D sensor · Try bio-acoustic presets';
     el.badgePrinciple.textContent = 'Acoustic Sensing';
     el.badgeAnimal.textContent = SENSOR_INFO[hearingScene.sensorMode].name;
     updateHearingUI();
@@ -182,7 +211,6 @@ function selectAnimal(id) {
     b.classList.toggle('active', b.dataset.id === id);
   });
 
-  // Update info panel
   el.infoPrincipleLabel.textContent = animal.principle.toUpperCase();
   el.infoTitle.textContent = animal.name;
   el.infoDesc.textContent = animal.description;
@@ -221,6 +249,7 @@ function selectAnimal(id) {
   refreshRetinaGraph();
 
   // Vision preview update
+  el.rowScallopRetina.classList.toggle('hidden', id !== 'scallop');
   visionPreview.setAnimal(animal);
   updateVisionUI();
 
@@ -280,42 +309,91 @@ el.btnResetCam.addEventListener('click', () => {
   eyeScene.resetCamera();
 });
 
-// Auto-fade drag hint after first canvas interaction so the stage stays completely clean
-canvas.addEventListener('pointerdown', () => {
+// Auto-fade drag hint + interactive Vision split drag directly on canvas!
+function updateSplitFromPointer(clientX) {
+  const rect = canvas.getBoundingClientRect();
+  const frac = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / Math.max(rect.width, 1)));
+  const pct = Math.round(frac * 100);
+  el.slSplit.value = pct;
+  el.valSplit.textContent = `${pct}%`;
+  visionPreview.setParams({ split: frac });
+}
+
+canvas.addEventListener('pointerdown', (e) => {
   el.viewportHint.classList.add('faded');
   eyeScene._userMoved = true;
+  if (currentMode === 'vision' && el.chkCompare.checked) {
+    draggingSplit = true;
+    canvas.setPointerCapture(e.pointerId);
+    updateSplitFromPointer(e.clientX);
+  }
 }, { passive: true });
+
+canvas.addEventListener('pointermove', (e) => {
+  if (draggingSplit && currentMode === 'vision') {
+    updateSplitFromPointer(e.clientX);
+  }
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  if (draggingSplit) {
+    draggingSplit = false;
+    try { canvas.releasePointerCapture(e.pointerId); } catch {}
+  }
+});
+canvas.addEventListener('pointercancel', () => { draggingSplit = false; });
 
 // ---------- Vision Controls Wiring ----------
 function updateVisionUI() {
   const animal = ANIMAL_MAP[currentAnimalId];
+  const leftAnimal = ANIMAL_MAP[currentLeftAnimalId];
   const strobe = +el.slStrobe.value;
   const cff = animal.sensory.cffHz;
+
   el.valStrobe.textContent = `${strobe} Hz`;
+  el.vlabelLeft.textContent = leftAnimal.name;
   el.vlabelRight.textContent = animal.name;
   el.visionCffTag.textContent = animal.sensory.cffKnown ? `CFF ≈ ${cff} Hz` : 'CFF est.';
   el.visionNote.textContent = animal.sensory.visionNote;
 
   if (strobe >= cff) {
-    el.strobeHint.textContent = `≥ ${cff} Hz CFF → appears fused steady light`;
+    el.strobeHint.textContent = `≥ ${cff} Hz CFF → fused steady light`;
     el.strobeHint.style.color = '#fbbf24';
   } else {
-    el.strobeHint.textContent = `< ${cff} Hz CFF → animal sees distinct flicker`;
+    el.strobeHint.textContent = `< ${cff} Hz CFF → distinct flicker visible`;
     el.strobeHint.style.color = '#4ade80';
   }
 
+  el.ctrlComparePick.classList.toggle('hidden', !el.chkCompare.checked);
   el.visionLabels.classList.toggle('hidden', currentMode !== 'vision' || !el.chkCompare.checked);
   drawSpectrumCanvas(el.spectrumCanvas, animal);
+
+  visionPreview.setLeftAnimal(leftAnimal);
   visionPreview.setParams({
+    scene: currentSceneId,
     strobeHz: strobe,
     light: +el.slLight.value,
     split: +el.slSplit.value / 100,
     focus: +el.slVisionFocus.value,
     compare: el.chkCompare.checked,
+    polarize: el.chkPolarize.checked,
+    scallopRetina: currentAnimalId === 'scallop' && el.chkScallopDistal.checked,
     invert: el.chkInvert.checked,
   });
 }
 
+el.scenePills.forEach((p) => {
+  p.addEventListener('click', () => {
+    currentSceneId = +p.dataset.scene;
+    el.scenePills.forEach((b) => b.classList.toggle('active', b === p));
+    updateVisionUI();
+  });
+});
+
+el.selCompare.addEventListener('change', () => {
+  currentLeftAnimalId = el.selCompare.value;
+  updateVisionUI();
+});
 el.slStrobe.addEventListener('input', updateVisionUI);
 el.slLight.addEventListener('input', () => {
   el.valLight.textContent = (+el.slLight.value).toFixed(2);
@@ -330,6 +408,8 @@ el.slVisionFocus.addEventListener('input', () => {
   updateVisionUI();
 });
 el.chkCompare.addEventListener('change', updateVisionUI);
+el.chkPolarize.addEventListener('change', updateVisionUI);
+el.chkScallopDistal.addEventListener('change', updateVisionUI);
 el.chkInvert.addEventListener('change', updateVisionUI);
 
 // ---------- Hearing Controls Wiring ----------
@@ -346,23 +426,49 @@ function setSensor(sensorId) {
 function updateHearingUI() {
   const freq = sliderToFreq(+el.slFreq.value);
   const amp = +el.slAmp.value;
+  const distance = +el.slDist.value;
+  const angleDeg = +el.slAngle.value;
+  const waveMode = el.selWave.value;
+
   el.valFreq.textContent = formatFreq(freq);
   el.valAmp.textContent = amp.toFixed(2);
-  hearingScene.setParams({ freq, amp });
-  drawTuningCanvas(el.tuningCanvas, hearingScene.sensorMode, freq, amp);
+  el.valDist.textContent = distance.toFixed(1);
+  el.valAngle.textContent = `${angleDeg}°`;
+
+  hearingScene.setParams({ freq, amp, distance, angleDeg, waveMode });
+  drawTuningCanvas(el.tuningCanvas, hearingScene.sensorMode, freq, amp, distance, angleDeg, waveMode);
 }
 
 el.sensorPills.forEach((p) => p.addEventListener('click', () => setSensor(p.dataset.sensor)));
-el.slFreq.addEventListener('input', updateHearingUI);
-el.slAmp.addEventListener('input', updateHearingUI);
 
-document.querySelectorAll('.btn-chip').forEach((chip) => {
+el.stimPresets.forEach((chip) => {
   chip.addEventListener('click', () => {
-    const f = +chip.dataset.freq;
-    el.slFreq.value = freqToSlider(f);
+    const presetKey = chip.dataset.preset;
+    el.stimPresets.forEach((c) => c.classList.toggle('active', c === chip));
+    const pr = STIMULUS_PRESETS[presetKey];
+    hearingScene.setParams({ preset: presetKey });
+    if (presetKey !== 'manual') {
+      el.slFreq.value = freqToSlider(pr.freq);
+      el.slAmp.value = pr.amp;
+      if (presetKey === 'thump') setSensor('statolith');
+      else if (presetKey === 'ripple') setSensor('hair');
+      else if (presetKey === 'waggle') setSensor('bee');
+      else if (presetKey === 'bat') setSensor('moth');
+    }
     updateHearingUI();
   });
 });
+
+// Moving freq slider manually exits preset mode cleanly
+el.slFreq.addEventListener('input', () => {
+  hearingScene.setParams({ preset: 'manual' });
+  el.stimPresets.forEach((c) => c.classList.toggle('active', c.dataset.preset === 'manual'));
+  updateHearingUI();
+});
+el.slAmp.addEventListener('input', updateHearingUI);
+el.slDist.addEventListener('input', updateHearingUI);
+el.slAngle.addEventListener('input', updateHearingUI);
+el.selWave.addEventListener('change', updateHearingUI);
 
 el.btnAudio.addEventListener('click', () => {
   const on = hearingScene.toggleAudio();
@@ -412,6 +518,27 @@ function animate() {
     el.hearState.classList.toggle('detected', hearingScene.detected);
     el.hearingStatus.textContent = hearingScene.detected ? 'DETECTED' : 'BELOW';
     el.hearingStatus.style.color = hearingScene.detected ? '#4ade80' : '#94a3b8';
+
+    // Live oscilloscope + dynamic frequency readout during Bat Chirp FM sweep!
+    drawOscilloscopeCanvas(
+      el.scopeCanvas,
+      hearingScene.scopeStim,
+      hearingScene.scopeResp,
+      hearingScene.scopeIdx,
+      hearingScene.detected
+    );
+    if (hearingScene.preset === 'bat') {
+      el.valFreq.textContent = formatFreq(hearingScene.liveFreq);
+      drawTuningCanvas(
+        el.tuningCanvas,
+        hearingScene.sensorMode,
+        hearingScene.liveFreq,
+        hearingScene.amp,
+        hearingScene.distance,
+        hearingScene.angleDeg,
+        hearingScene.waveMode
+      );
+    }
   }
 }
 animate();

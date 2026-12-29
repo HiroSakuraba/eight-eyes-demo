@@ -1,123 +1,203 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-// 3D Particle-Motion & Tympanal "Hearing" Simulator:
-// - Vibrating acoustic source on left emitting animated near-field wavefront rings
-// - Volumetric instanced particle cloud driven by 1/r^2 near-field displacement
-// - 4 distinct animated 3D mechanical sensors on right:
-//     * Crayfish sensory hair (Gaussian bandpass around 200 Hz, bw 120 Hz)
-//     * Octopus statocyst + statolith (2nd-order ODE damped oscillator, best ~1-100 Hz)
-//     * Bee antenna / Johnston's organ (resonant flagellum around 300 Hz, Q = 3)
-//     * Moth tympanal membrane (ultrasound sensitive up to 300 kHz!)
+// Upgraded 3D Particle-Motion & Tympanal Hearing Simulator:
+// - Unified physics: analytical 2nd-order oscillator for Octopus statocyst matches
+//   its tuning curve AND drives real phase-lagged 3D deflection + oscilloscope!
+// - Source Distance slider (1.5..6.8): demonstrates 1/r^2 near-field particle
+//   motion decay vs 1/r far-field pressure wave decay.
+// - Source Angle slider (-90..+90 deg): demonstrates directional cosine vector
+//   sensitivity on Crayfish sensory hair & Bee antenna.
+// - Wave Mode: Auto (by sensor) | Particle Motion (1/r^2) | Pressure Wave (1/r)
+// - 4 Bio-Acoustic Stimulus Presets (both 3D animation + synthesized Web Audio):
+//     * Predator Thump (~38 Hz underwater pulse)
+//     * Ripple Burst (~200 Hz water tail-flick bursts)
+//     * Waggle Dance (~275 Hz honeybee wing bursts)
+//     * Bat Chirp (120 kHz -> 40 kHz FM ultrasonic sweep)
+// - Custom radial standing-wave GLSL shader on Moth tympanal drum membrane!
+// - Directional particle streaks oriented radially from the vibrating source.
+// - Live dual-trace oscilloscope (Stimulus vs Sensor deflection + phase lag).
 
 export const SENSOR_INFO = {
   hair: {
     name: 'Crayfish Sensory Hair',
-    desc: 'Hydrodynamic mechanosensory hairs on body, chelae & antennae bend with water particle velocity. Best sensitivity below 150–300 Hz with Gaussian-like bandpass tuning.',
-    threshold: 0.30,
+    wave: 'particle',
+    desc: 'Dual-innervated mechanosensory hairs bend with water particle velocity (1/r² near-field). Gaussian bandpass centered near 200 Hz with directional cosine sensitivity.',
+    threshold: 0.28,
   },
   statolith: {
     name: 'Octopus Statocyst',
-    desc: 'A dense statolith crystal rests inside a fluid-filled spherical chamber lined with hair cells, acting as a 2nd-order damped accelerometer tuned to low frequencies (~1–100 Hz).',
-    threshold: 0.30,
+    wave: 'particle',
+    desc: 'A dense statolith crystal sits inside a fluid chamber acting as a 2nd-order damped accelerometer (f₀ ≈ 38 Hz, ζ ≈ 0.65). Detects low-frequency kinetic acceleration with real phase lag.',
+    threshold: 0.28,
   },
   bee: {
     name: 'Bee Antenna (Johnston’s Organ)',
-    desc: 'The honeybee antenna flagellum resonates to near-field air particle velocity right around the 250–300 Hz waggle-dance frequency (resonance Q ≈ 3).',
-    threshold: 0.30,
+    wave: 'particle',
+    desc: 'The antenna flagellum resonates to near-field air particle velocity right around the 250–300 Hz waggle-dance frequency (resonance Q ≈ 3, directional pivot).',
+    threshold: 0.28,
   },
   moth: {
     name: 'Moth Tympanal Membrane',
-    desc: 'Unlike particle-motion sensors, moths evolved thin tympanal ears tuned to ultrasonic pressure waves. The Greater wax moth detects up to ~300 kHz to evade bat echolocation.',
-    threshold: 0.30,
+    wave: 'pressure',
+    desc: 'Thin tympanal eardrum driven by far-field pressure waves (1/r decay). Greater wax moth detects up to ~300 kHz — try the Bat Chirp FM sweep preset!',
+    threshold: 0.28,
   },
 };
+
+export const STIMULUS_PRESETS = {
+  manual: { label: 'Manual', freq: 100, amp: 0.65 },
+  thump:  { label: 'Predator Thump', freq: 38, amp: 1.05 },
+  ripple: { label: 'Ripple Burst', freq: 200, amp: 0.95 },
+  waggle: { label: 'Waggle Dance', freq: 275, amp: 0.90 },
+  bat:    { label: 'Bat Chirp', freq: 95000, amp: 1.05 },
+};
+
+// Analytical 2nd-order damped accelerometer magnitude & phase for Octopus statocyst
+function statolithTransfer(freq) {
+  const f0 = 38;
+  const zeta = 0.65;
+  const r = Math.max(0.01, freq / f0);
+  const denom = Math.sqrt((1 - r * r) ** 2 + (2 * zeta * r) ** 2);
+  // Phase lag in radians [0..PI]
+  const phase = Math.atan2(2 * zeta * r, 1 - r * r);
+  // Accelerometer gain normalized so low-freq response sits cleanly around ~0.95..1.15
+  const mag = Math.min(1.25, 1.0 / denom);
+  return { mag, phase };
+}
 
 export function hairResponse(freq, amp) {
   const best = 200;
   const bw = 120;
-  const g = Math.exp(-((freq - best) ** 2) / (2 * bw * bw));
-  return g * amp;
+  return Math.exp(-((freq - best) ** 2) / (2 * bw * bw)) * amp;
 }
 
 export function statolithResponse(freq, amp) {
-  // Low-pass / resonant accelerometer response best around 1–100 Hz
-  const f0 = 38;
-  const bw = 62;
-  const lowShelf = freq < f0 ? 1.0 - 0.12 * ((f0 - freq) / f0) : Math.exp(-((freq - f0) ** 2) / (2 * bw * bw));
-  return Math.max(0, lowShelf) * amp * 1.15;
+  return statolithTransfer(freq).mag * amp;
 }
 
 export function beeAntennaResponse(freq, amp) {
   const res = 300;
   const Q = 3.0;
   const detune = (freq - res) / (res / (2 * Q));
-  const gain = 1.0 / Math.sqrt(1.0 + detune * detune);
-  return gain * amp;
+  return (1.0 / Math.sqrt(1.0 + detune * detune)) * amp;
 }
 
 export function mothTympanalResponse(freq, amp) {
-  // Broad ultrasonic sensitivity centered around 80–160 kHz (log-space Gaussian)
   if (freq < 2000) return 0.03 * amp;
   const lf = Math.log10(freq);
   const best = Math.log10(110000);
   const bw = 0.48;
-  const g = Math.exp(-((lf - best) ** 2) / (2 * bw * bw));
-  return g * amp * 1.1;
+  return Math.exp(-((lf - best) ** 2) / (2 * bw * bw)) * amp * 1.1;
 }
 
-export function evalSensorResponse(sensor, freq, amp) {
+export function evalSensorResponse(sensor, freq, amp, distance = 5.6, angleDeg = 0, waveMode = 'auto') {
+  const effectiveWave = waveMode === 'auto' ? SENSOR_INFO[sensor].wave : waveMode;
+  // Normalize distance gain so default distance ≈ 5.6 matches base tuning curve
+  const normD = Math.max(1.2, distance) / 5.6;
+  const distGain = effectiveWave === 'particle'
+    ? Math.min(2.2, 1.0 / (normD * normD)) // steep 1/r^2 near-field falloff!
+    : Math.min(1.7, 1.0 / normD);           // slower 1/r pressure wave falloff
+
+  // Directional cosine falloff for flow-axis hairs & antenna
+  const angRad = (angleDeg * Math.PI) / 180;
+  const dirGain = (sensor === 'hair' || sensor === 'bee')
+    ? 0.25 + 0.75 * Math.abs(Math.cos(angRad))
+    : 1.0;
+
+  let base = 0;
   switch (sensor) {
-    case 'hair':      return hairResponse(freq, amp);
-    case 'statolith': return statolithResponse(freq, amp);
-    case 'bee':       return beeAntennaResponse(freq, amp);
-    case 'moth':      return mothTympanalResponse(freq, amp);
-    default:          return 0;
+    case 'hair':      base = hairResponse(freq, amp); break;
+    case 'statolith': base = statolithResponse(freq, amp); break;
+    case 'bee':       base = beeAntennaResponse(freq, amp); break;
+    case 'moth':      base = mothTympanalResponse(freq, amp); break;
   }
+  return base * distGain * dirGain;
 }
+
+// Radial standing-wave GLSL shader for Moth tympanal membrane
+const DRUM_VERT = /* glsl */ `
+  uniform float uTime;
+  uniform float uAmp;
+  uniform float uFreqNorm;
+  varying float vDisp;
+  varying float vRad;
+  void main() {
+    vec2 p = uv * 2.0 - 1.0;
+    float r = length(p);
+    vRad = r;
+    float mode = 2.6 + uFreqNorm * 5.2;
+    float env = max(0.0, 1.0 - r * r);
+    float disp = env * cos(r * mode) * sin(uTime) * uAmp * 0.34;
+    vDisp = disp;
+    vec3 pos = position + vec3(0.0, 0.0, disp);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+  }
+`;
+
+const DRUM_FRAG = /* glsl */ `
+  uniform float uDetected;
+  varying float vDisp;
+  varying float vRad;
+  void main() {
+    vec3 baseCol = mix(vec3(0.45, 0.28, 0.85), vec3(0.22, 0.90, 0.48), uDetected);
+    vec3 waveCol = baseCol + vec3(0.35, 0.42, 0.50) * abs(vDisp) * 4.5;
+    float rim = smoothstep(0.98, 0.88, vRad);
+    float ring = smoothstep(0.05, 0.0, abs(fract(vRad * 4.0) - 0.5)) * 0.14;
+    gl_FragColor = vec4((waveCol + ring) * mix(0.4, 1.0, rim), 0.82);
+  }
+`;
 
 export class HearingScene {
   constructor(domElement) {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x060a10);
-    this.scene.fog = new THREE.FogExp2(0x060a10, 0.045);
+    this.scene.fog = new THREE.FogExp2(0x060a10, 0.04);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 80);
-    this.baseCamZ = 12.2;
-    this.camera.position.set(0.0, 2.1, this.baseCamZ);
+    this.baseCamZ = 12.6;
+    this.camera.position.set(0.0, 2.3, this.baseCamZ);
 
     this.controls = new OrbitControls(this.camera, domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.target.set(0, 0, 0);
     this.controls.minDistance = 4.5;
-    this.controls.maxDistance = 26;
+    this.controls.maxDistance = 28;
 
     this.sensorMode = 'hair';
     this.freq = 100;
+    this.liveFreq = 100; // dynamic freq during FM bat chirp!
     this.amp = 0.65;
+    this.distance = 5.6;
+    this.angleDeg = 0;
+    this.waveMode = 'auto';
+    this.preset = 'manual';
+
     this.time = 0;
     this.detected = false;
     this.response = 0;
 
-    // 2nd-order ODE state for visual statolith wobble
-    this.statoX = 0;
-    this.statoV = 0;
+    // Rolling oscilloscope buffers (120 samples)
+    this.scopeLen = 120;
+    this.scopeStim = new Float32Array(this.scopeLen);
+    this.scopeResp = new Float32Array(this.scopeLen);
+    this.scopeIdx = 0;
 
     this._setupLights();
     this._buildSource();
     this._buildParticles();
     this._buildSensors();
 
-    // Subtle floor reference grid (low opacity so sensor stays crisp)
+    // Subtle floor reference grid
     const grid = new THREE.GridHelper(18, 18, 0x162235, 0x0c1422);
     grid.position.y = -2.85;
     grid.material.transparent = true;
-    grid.material.opacity = 0.28;
+    grid.material.opacity = 0.25;
     grid.material.depthWrite = false;
     this.scene.add(grid);
 
-    // Optional Web Audio tone generator
+    // Optional Web Audio
     this.audioCtx = null;
     this.osc = null;
     this.gainNode = null;
@@ -129,17 +209,19 @@ export class HearingScene {
     const key = new THREE.DirectionalLight(0xe2e8f0, 1.3);
     key.position.set(5, 7, 6);
     this.scene.add(key);
-    const rim = new THREE.PointLight(0x7dd3fc, 2.4, 18);
+    const rim = new THREE.PointLight(0x7dd3fc, 2.2, 20);
     rim.position.set(-4, 2, 4);
     this.scene.add(rim);
     this.sensorLight = new THREE.PointLight(0x4ade80, 0.0, 10);
-    this.sensorLight.position.set(2.9, 0.5, 1.8);
+    this.sensorLight.position.set(2.8, 0.5, 1.8);
     this.scene.add(this.sensorLight);
   }
 
   _buildSource() {
-    this.srcPos = new THREE.Vector3(-3.3, 0, 0);
-    const geo = new THREE.SphereGeometry(0.56, 36, 28);
+    this.sensorPos = new THREE.Vector3(2.8, 0, 0);
+    this.srcPos = new THREE.Vector3(-2.8, 0, 0);
+
+    const geo = new THREE.SphereGeometry(0.50, 32, 24);
     this.srcMat = new THREE.MeshStandardMaterial({
       color: 0xf472b6,
       emissive: 0xbe185d,
@@ -154,7 +236,7 @@ export class HearingScene {
     // Expanding wavefront rings
     this.rings = [];
     for (let i = 0; i < 4; i++) {
-      const rGeo = new THREE.RingGeometry(0.85, 0.92, 48);
+      const rGeo = new THREE.RingGeometry(0.75, 0.82, 48);
       const rMat = new THREE.MeshBasicMaterial({
         color: 0xf472b6,
         transparent: true,
@@ -162,18 +244,30 @@ export class HearingScene {
         side: THREE.DoubleSide,
       });
       const ring = new THREE.Mesh(rGeo, rMat);
-      ring.position.copy(this.srcPos);
-      ring.rotation.y = Math.PI * 0.5;
       ring.userData.phase = i / 4;
       this.scene.add(ring);
       this.rings.push(ring);
     }
+
+    this._updateSourcePosition();
+  }
+
+  _updateSourcePosition() {
+    const rad = (this.angleDeg * Math.PI) / 180;
+    this.srcPos.set(
+      this.sensorPos.x - Math.cos(rad) * this.distance,
+      0,
+      Math.sin(rad) * this.distance
+    );
+    this.srcMesh.position.copy(this.srcPos);
   }
 
   _buildParticles() {
-    const count = 260;
+    const count = 210;
     this.particleBase = [];
-    const geo = new THREE.SphereGeometry(0.055, 8, 8);
+    // Directional slender capsule streaks pointing radially from source
+    const geo = new THREE.CapsuleGeometry(0.032, 0.14, 4, 8);
+    geo.rotateZ(Math.PI * 0.5); // align length along local +X
     const mat = new THREE.MeshBasicMaterial({
       color: 0x7dd3fc,
       transparent: true,
@@ -181,21 +275,19 @@ export class HearingScene {
     });
     this.particles = new THREE.InstancedMesh(geo, mat, count);
     this.dummy = new THREE.Object3D();
+    this.xAxis = new THREE.Vector3(1, 0, 0);
+    this.tmpDir = new THREE.Vector3();
 
     for (let i = 0; i < count; i++) {
-      // Arrange particles in a 3D cloud between source and sensor
-      const x = -2.2 + Math.random() * 4.7;
-      const r = 0.25 + Math.random() * 1.95;
+      const x = -2.4 + Math.random() * 4.8;
+      const r = 0.28 + Math.random() * 2.0;
       const a = Math.random() * Math.PI * 2;
-      const y = Math.sin(a) * r;
-      const z = Math.cos(a) * r;
-      this.particleBase.push(new THREE.Vector3(x, y, z));
+      this.particleBase.push(new THREE.Vector3(x, Math.sin(a) * r, Math.cos(a) * r));
     }
     this.scene.add(this.particles);
   }
 
   _buildSensors() {
-    this.sensorPos = new THREE.Vector3(2.9, 0, 0);
     this.sensorRoot = new THREE.Group();
     this.sensorRoot.position.copy(this.sensorPos);
     this.scene.add(this.sensorRoot);
@@ -230,14 +322,12 @@ export class HearingScene {
     );
     shaft.position.y = 1.375;
     this.hairPivot.add(shaft);
-    // Tiny secondary plumes along shaft
     for (let i = 0; i < 6; i++) {
-      const py = 0.55 + i * 0.35;
       const barb = new THREE.Mesh(
         new THREE.BoxGeometry(0.45 - i * 0.05, 0.025, 0.025),
         new THREE.MeshBasicMaterial({ color: 0x94a3b8 })
       );
-      barb.position.y = py;
+      barb.position.y = 0.55 + i * 0.35;
       this.hairPivot.add(barb);
     }
     this.hairGroup.add(this.hairPivot);
@@ -252,7 +342,6 @@ export class HearingScene {
         transparent: true,
         opacity: 0.22,
         roughness: 0.12,
-        metalness: 0.0,
         side: THREE.DoubleSide,
       })
     );
@@ -263,7 +352,6 @@ export class HearingScene {
     liningRing.rotation.y = Math.PI * 0.5;
     this.statoGroup.add(liningRing);
 
-    // Dense calcium crystal statolith suspended inside
     this.statolith = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.44, 1),
       new THREE.MeshStandardMaterial({
@@ -276,13 +364,9 @@ export class HearingScene {
     );
     this.statoGroup.add(this.statolith);
 
-    // Tiny receptor hair spikes pointing inward
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      const spike = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.02, 0.04, 0.35, 8),
-        this.activeMat
-      );
+      const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.04, 0.35, 8), this.activeMat);
       spike.position.set(Math.cos(a) * 1.18, Math.sin(a) * 1.18, 0);
       spike.rotation.z = a + Math.PI * 0.5;
       this.statoGroup.add(spike);
@@ -316,10 +400,10 @@ export class HearingScene {
     this.beeGroup.add(this.beePivot);
     this.sensorRoot.add(this.beeGroup);
 
-    // 4. Moth tympanal membrane
+    // 4. Moth tympanal membrane with radial standing-wave GLSL shader!
     this.mothGroup = new THREE.Group();
     const frame = new THREE.Mesh(
-      new THREE.TorusGeometry(1.18, 0.16, 16, 48),
+      new THREE.TorusGeometry(1.18, 0.15, 16, 48),
       new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.35 })
     );
     frame.rotation.y = Math.PI * 0.5;
@@ -329,17 +413,19 @@ export class HearingScene {
     statusHalo.rotation.y = Math.PI * 0.5;
     this.mothGroup.add(statusHalo);
 
-    this.drumGeo = new THREE.CircleGeometry(1.12, 36);
-    this.drumMat = new THREE.MeshStandardMaterial({
-      color: 0xa78bfa,
-      emissive: 0x3b0764,
-      emissiveIntensity: 0.25,
+    this.drumMat = new THREE.ShaderMaterial({
+      vertexShader: DRUM_VERT,
+      fragmentShader: DRUM_FRAG,
       transparent: true,
-      opacity: 0.68,
-      roughness: 0.15,
       side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uAmp: { value: 0.5 },
+        uFreqNorm: { value: 0.5 },
+        uDetected: { value: 0.0 },
+      },
     });
-    this.drumMesh = new THREE.Mesh(this.drumGeo, this.drumMat);
+    this.drumMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.26, 2.26, 36, 36), this.drumMat);
     this.drumMesh.rotation.y = Math.PI * 0.5;
     this.mothGroup.add(this.drumMesh);
     this.sensorRoot.add(this.mothGroup);
@@ -355,15 +441,19 @@ export class HearingScene {
     this.mothGroup.visible = mode === 'moth';
   }
 
-  setParams({ freq, amp }) {
+  setParams({ freq, amp, distance, angleDeg, waveMode, preset }) {
     if (freq !== undefined) this.freq = freq;
     if (amp !== undefined) this.amp = amp;
-    if (this.audioOn && this.osc && this.audioCtx) {
-      // Map ultrasound > 18 kHz down gracefully so the user can hear a representative pitch
-      const audible = this.freq > 18000 ? 1800 + Math.log10(this.freq / 18000) * 1800 : Math.max(30, this.freq);
-      this.osc.frequency.setTargetAtTime(audible, this.audioCtx.currentTime, 0.03);
-      this.gainNode.gain.setTargetAtTime(Math.min(0.16, this.amp * 0.08), this.audioCtx.currentTime, 0.03);
+    if (distance !== undefined) {
+      this.distance = distance;
+      this._updateSourcePosition();
     }
+    if (angleDeg !== undefined) {
+      this.angleDeg = angleDeg;
+      this._updateSourcePosition();
+    }
+    if (waveMode !== undefined) this.waveMode = waveMode;
+    if (preset !== undefined) this.preset = preset;
   }
 
   toggleAudio() {
@@ -379,7 +469,6 @@ export class HearingScene {
       this.gainNode.gain.value = 0;
       this.osc.start();
       this.audioOn = true;
-      this.setParams({ freq: this.freq, amp: this.amp });
     } else {
       this.audioOn = false;
       if (this.osc) {
@@ -403,87 +492,142 @@ export class HearingScene {
     const aspect = w / Math.max(h, 1);
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    const scale = aspect < 1.35 ? Math.min(2.1, 1.35 / Math.max(aspect, 0.5)) : 1.0;
+    const scale = aspect < 1.35 ? Math.min(2.15, 1.35 / Math.max(aspect, 0.5)) : 1.0;
     this.camera.position.z = this.baseCamZ * scale;
+  }
+
+  // Compute instantaneous bio-acoustic envelope & dynamic frequency for presets
+  _evalStimulus(t) {
+    let f = this.freq;
+    let env = 1.0;
+    if (this.preset === 'thump') {
+      const cyc = (t * 1.1) % 1.0;
+      env = cyc < 0.35 ? Math.sin((cyc / 0.35) * Math.PI) : 0.08;
+      f = 38;
+    } else if (this.preset === 'ripple') {
+      const cyc = (t * 2.2) % 1.0;
+      env = cyc < 0.42 ? Math.sin((cyc / 0.42) * Math.PI) : 0.04;
+      f = 200;
+    } else if (this.preset === 'waggle') {
+      const cyc = (t * 3.8) % 1.0;
+      env = cyc < 0.55 ? 0.25 + 0.75 * Math.sin((cyc / 0.55) * Math.PI) : 0.08;
+      f = 275;
+    } else if (this.preset === 'bat') {
+      const cyc = (t * 2.6) % 1.0;
+      // Realistic FM bat echolocation sweep 120 kHz → 40 kHz!
+      f = cyc < 0.28 ? 120000 - (cyc / 0.28) * 80000 : 40000;
+      env = cyc < 0.28 ? Math.sin((cyc / 0.28) * Math.PI) : 0.02;
+    }
+    return { f, env };
   }
 
   update(dt) {
     this.time += dt;
     this.controls.update();
 
-    // Compute perceptual visual oscillation speed from log-frequency
-    const visOmega = 2.0 + Math.log10(Math.max(this.freq, 5)) * 5.2;
+    const { f, env } = this._evalStimulus(this.time);
+    this.liveFreq = f;
+    const effAmp = this.amp * env;
+
+    // Visual wave speed scaled smoothly in log space
+    const visOmega = 2.6 + Math.log10(Math.max(f, 5)) * 5.0;
     const wave = Math.sin(this.time * visOmega);
+    const stimSample = wave * effAmp;
+
+    // Update optional Web Audio synthesizer
+    if (this.audioOn && this.osc && this.audioCtx) {
+      const audible = f > 18000
+        ? 1600 + ((f - 18000) / 282000) * 3400
+        : Math.max(30, f);
+      this.osc.frequency.setTargetAtTime(audible, this.audioCtx.currentTime, 0.02);
+      this.gainNode.gain.setTargetAtTime(Math.min(0.16, effAmp * 0.09), this.audioCtx.currentTime, 0.02);
+    }
+
+    // Effective wave propagation mode (particle 1/r^2 vs pressure 1/r)
+    const effWave = this.waveMode === 'auto' ? SENSOR_INFO[this.sensorMode].wave : this.waveMode;
+    this.particles.material.color.setHex(effWave === 'particle' ? 0x7dd3fc : 0xa78bfa);
 
     // Source vibration scale
-    const s = 1.0 + wave * Math.min(0.28, this.amp * 0.16);
+    const s = 1.0 + stimSample * Math.min(0.32, 0.20);
     this.srcMesh.scale.setScalar(s);
-    this.srcMat.emissiveIntensity = 0.45 + Math.max(0, wave) * this.amp * 0.5;
+    this.srcMat.emissiveIntensity = 0.35 + Math.max(0, stimSample) * 0.9;
 
-    // Expanding wavefront rings
+    // Expanding wavefront rings oriented from source toward sensor
+    const dirToSensor = new THREE.Vector3().subVectors(this.sensorPos, this.srcPos).normalize();
+    const qRing = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dirToSensor);
     for (const r of this.rings) {
       r.userData.phase = (r.userData.phase + dt * (0.35 + visOmega * 0.025)) % 1.0;
       const p = r.userData.phase;
-      r.position.x = this.srcPos.x + p * 6.8;
-      r.scale.setScalar(0.55 + p * 1.9);
-      r.material.opacity = (1.0 - p) * (0.18 + Math.min(0.35, this.amp * 0.25));
+      r.position.copy(this.srcPos).addScaledVector(dirToSensor, p * (this.distance + 1.2));
+      r.quaternion.copy(qRing);
+      r.scale.setScalar(0.5 + p * 2.1);
+      r.material.color.setHex(effWave === 'particle' ? 0xf472b6 : 0xa78bfa);
+      r.material.opacity = (1.0 - p) * (0.12 + Math.min(0.4, effAmp * 0.32));
     }
 
-    // 3D particle-velocity field with 1/r^2 near-field decay
+    // Directional particle streaks oriented radially from source
     const n = this.particleBase.length;
     for (let i = 0; i < n; i++) {
       const b = this.particleBase[i];
-      const dx = b.x - this.srcPos.x;
-      const dy = b.y - this.srcPos.y;
-      const dz = b.z - this.srcPos.z;
-      const d = Math.hypot(dx, dy, dz) + 0.01;
-      const ph = Math.sin(this.time * visOmega - d * 1.65);
-      const decay = 1.0 / (0.35 + d * d * 0.18);
-      const disp = ph * this.amp * 0.42 * decay;
+      this.tmpDir.subVectors(b, this.srcPos);
+      const d = Math.max(0.4, this.tmpDir.length());
+      this.tmpDir.divideScalar(d);
+      const ph = Math.sin(this.time * visOmega - d * 1.55);
+      const decay = effWave === 'particle'
+        ? 1.0 / (0.32 + d * d * 0.20)
+        : 1.0 / (0.65 + d * 0.42);
+      const disp = ph * effAmp * 0.44 * decay;
+
       this.dummy.position.set(
-        b.x + (dx / d) * disp,
-        b.y + (dy / d) * disp,
-        b.z + (dz / d) * disp
+        b.x + this.tmpDir.x * disp,
+        b.y + this.tmpDir.y * disp,
+        b.z + this.tmpDir.z * disp
       );
-      this.dummy.scale.setScalar(0.8 + 0.35 * Math.abs(disp));
+      this.dummy.quaternion.setFromUnitVectors(this.xAxis, this.tmpDir);
+      const stretch = 0.65 + Math.min(1.6, Math.abs(disp) * 2.4);
+      this.dummy.scale.set(stretch, 1.0, 1.0);
       this.dummy.updateMatrix();
       this.particles.setMatrixAt(i, this.dummy.matrix);
     }
     this.particles.instanceMatrix.needsUpdate = true;
 
-    // Evaluate sensor response & threshold
-    this.response = evalSensorResponse(this.sensorMode, this.freq, this.amp);
+    // Unified sensor response & phase lag
+    this.response = evalSensorResponse(this.sensorMode, f, effAmp, this.distance, this.angleDeg, this.waveMode);
     const thresh = SENSOR_INFO[this.sensorMode].threshold;
     this.detected = this.response >= thresh;
 
-    const targetCol = this.detected ? 0x4ade80 : 0x64748b;
-    const targetEmi = this.detected ? 0x16a34a : 0x0f172a;
-    this.activeMat.color.setHex(targetCol);
-    this.activeMat.emissive.setHex(targetEmi);
-    this.activeMat.emissiveIntensity = this.detected ? 0.65 + Math.min(0.6, this.response) : 0.25;
+    let phaseLag = 0.25;
+    if (this.sensorMode === 'statolith') phaseLag = statolithTransfer(f).phase;
+    else if (this.sensorMode === 'bee') phaseLag = Math.atan2(f - 300, 100) + Math.PI * 0.5;
+    else if (this.sensorMode === 'moth') phaseLag = 0.15;
+
+    const respSample = Math.sin(this.time * visOmega - phaseLag) * this.response;
+
+    // Record into oscilloscope ring buffer
+    this.scopeStim[this.scopeIdx] = stimSample;
+    this.scopeResp[this.scopeIdx] = respSample;
+    this.scopeIdx = (this.scopeIdx + 1) % this.scopeLen;
+
+    // Color & glow active sensor
+    this.activeMat.color.setHex(this.detected ? 0x4ade80 : 0x64748b);
+    this.activeMat.emissive.setHex(this.detected ? 0x16a34a : 0x0f172a);
+    this.activeMat.emissiveIntensity = this.detected ? 0.6 + Math.min(0.6, this.response) : 0.25;
     this.sensorLight.intensity = this.detected ? Math.min(3.5, this.response * 3.0) : 0.0;
 
-    // Animate active sensor mechanically
-    const mag = Math.min(1.0, this.response);
+    // Mechanically drive active 3D sensor using the SAME unified response wave!
+    const clampedResp = Math.max(-1.0, Math.min(1.0, respSample));
     if (this.sensorMode === 'hair') {
-      this.hairPivot.rotation.z = -wave * (0.04 + mag * 0.42);
+      this.hairPivot.rotation.z = -clampedResp * 0.48;
     } else if (this.sensorMode === 'statolith') {
-      // 2nd-order damped oscillator: x'' = accel - (b/m)*v - (k/m)*x
-      const k = 32.0;
-      const c = 4.6;
-      const drive = wave * mag * 14.0;
-      const accel = drive - c * this.statoV - k * this.statoX;
-      const subDt = Math.min(dt, 0.033);
-      this.statoV += accel * subDt;
-      this.statoX += this.statoV * subDt;
-      this.statolith.position.x = Math.max(-0.55, Math.min(0.55, this.statoX));
-      this.statolith.position.y = Math.sin(this.time * visOmega * 0.5) * mag * 0.14;
+      this.statolith.position.x = clampedResp * 0.56;
+      this.statolith.position.y = Math.sin(this.time * visOmega * 0.5) * Math.abs(clampedResp) * 0.12;
     } else if (this.sensorMode === 'bee') {
-      this.beePivot.rotation.z = wave * (0.03 + mag * 0.34);
+      this.beePivot.rotation.z = clampedResp * 0.40;
     } else if (this.sensorMode === 'moth') {
-      this.drumMesh.position.x = wave * (0.02 + mag * 0.22);
-      this.drumMat.emissive.setHex(this.detected ? 0x16a34a : 0x3b0764);
-      this.drumMat.emissiveIntensity = this.detected ? 0.7 : 0.2;
+      this.drumMat.uniforms.uTime.value = this.time * visOmega;
+      this.drumMat.uniforms.uAmp.value = Math.min(1.2, this.response);
+      this.drumMat.uniforms.uFreqNorm.value = Math.max(0, Math.min(1, (Math.log10(Math.max(f, 5)) - 0.7) / 4.7));
+      this.drumMat.uniforms.uDetected.value = this.detected ? 1.0 : 0.0;
     }
   }
 
@@ -498,7 +642,7 @@ export class HearingScene {
 }
 
 // Draw logarithmic frequency tuning curves for all 4 sensors (5 Hz – 300 kHz)
-export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp) {
+export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp, distance = 5.6, angleDeg = 0, waveMode = 'auto') {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
@@ -510,8 +654,7 @@ export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp) {
   const padT = 8;
   const plotH = h - padB - padT;
 
-  // Threshold dashed line
-  const thY = h - padB - Math.min(1, 0.30 / 1.4) * plotH;
+  const thY = h - padB - Math.min(1, 0.28 / 1.5) * plotH;
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
@@ -530,13 +673,13 @@ export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp) {
   for (const s of specs) {
     const isSel = s.id === activeSensor;
     ctx.strokeStyle = s.color;
-    ctx.globalAlpha = isSel ? 1.0 : 0.28;
+    ctx.globalAlpha = isSel ? 1.0 : 0.26;
     ctx.lineWidth = isSel ? 2.2 : 1.1;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2) {
       const f = 10 ** (fMin + (x / w) * (fMax - fMin));
-      const val = evalSensorResponse(s.id, f, Math.max(0.65, amp));
-      const y = h - padB - Math.min(1.0, val / 1.4) * plotH;
+      const val = evalSensorResponse(s.id, f, Math.max(0.65, amp), distance, angleDeg, waveMode);
+      const y = h - padB - Math.min(1.0, val / 1.5) * plotH;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -544,7 +687,6 @@ export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp) {
   }
   ctx.globalAlpha = 1.0;
 
-  // Current frequency vertical marker
   const cx = ((Math.log10(Math.max(5, Math.min(300000, currentFreq))) - fMin) / (fMax - fMin)) * w;
   ctx.strokeStyle = '#4ade80';
   ctx.lineWidth = 1.5;
@@ -553,7 +695,6 @@ export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp) {
   ctx.lineTo(cx, h - padB);
   ctx.stroke();
 
-  // Log axis tick labels
   ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
   ctx.font = '9px JetBrains Mono, monospace';
   const ticks = [
@@ -567,4 +708,40 @@ export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp) {
     const tx = ((Math.log10(tk.f) - fMin) / (fMax - fMin)) * w;
     ctx.fillText(tk.lbl, Math.max(2, Math.min(w - 22, tx - 8)), h - 4);
   }
+}
+
+// Draw live dual-trace oscilloscope (Stimulus vs Sensor Deflection)
+export function drawOscilloscopeCanvas(canvas, stimArr, respArr, headIdx, detected) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const mid = h * 0.5;
+  const scale = h * 0.34;
+  const n = stimArr.length;
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, mid);
+  ctx.lineTo(w, mid);
+  ctx.stroke();
+
+  const drawTrace = (arr, color, lw) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const idx = (headIdx + i) % n;
+      const x = (i / (n - 1)) * w;
+      const y = mid - Math.max(-1.25, Math.min(1.25, arr[idx])) * scale;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+
+  drawTrace(stimArr, 'rgba(244, 114, 182, 0.72)', 1.4);
+  drawTrace(respArr, detected ? '#4ade80' : '#7dd3fc', 2.0);
 }
