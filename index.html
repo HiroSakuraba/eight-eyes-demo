@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eight Ways to Build an Eye — Interactive 3D Optics &amp; Sensory Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>Eight Ways to Build an Eye</h1>
+          <p class="subtitle">3D ray optics, animal vision shaders &amp; particle-motion hearing</p>
+        </div>
+      </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="Simulation mode">
+        <button class="mode-tab active" data-mode="optics" role="tab" aria-selected="true">
+          <span class="tab-icon">◈</span> 3D Eye Optics
+        </button>
+        <button class="mode-tab" data-mode="vision" role="tab" aria-selected="false">
+          <span class="tab-icon">◉</span> Animal Vision
+        </button>
+        <button class="mode-tab" data-mode="hearing" role="tab" aria-selected="false">
+          <span class="tab-icon">◎</span> Particle Hearing
+        </button>
+      </nav>
+    </header>
+
+    <div class="workspace">
+      <aside class="animal-rail" aria-label="Animal selector">
+        <div class="rail-heading">Optical Designs</div>
+        <div id="animal-list" class="animal-list"></div>
+      </aside>
+
+      <main class="stage-area">
+        <div class="viewport-wrap">
+          <canvas id="main-canvas"></canvas>
+
+          <!-- Floating Viewport Title / Status -->
+          <div class="viewport-badge" id="viewport-badge">
+            <span class="badge-principle" id="badge-principle">Pinhole</span>
+            <span class="badge-animal" id="badge-animal">Nautilus</span>
+          </div>
+
+          <!-- Optics Retinal Irradiance Overlay -->
+          <div class="retina-inset" id="retina-inset">
+            <div class="inset-header">
+              <span>Retinal Image Profile</span>
+              <span class="mono" id="sep-status">Merged</span>
+            </div>
+            <canvas id="retina-graph" width="240" height="72"></canvas>
+            <div class="inset-legend">
+              <span><i class="swatch pink"></i>Source A</span>
+              <span><i class="swatch cyan"></i>Source B</span>
+              <span><i class="swatch amber"></i>Total</span>
+            </div>
+          </div>
+
+          <!-- Vision Split Label Overlay -->
+          <div class="vision-labels hidden" id="vision-labels">
+            <span class="vlabel left" id="vlabel-left">Human Reference</span>
+            <span class="vlabel right" id="vlabel-right">Selected Animal</span>
+          </div>
+
+          <!-- Vision Legend Overlay -->
+          <div class="vision-legend hidden" id="vision-legend">
+            <div class="inset-header">
+              <span>Spectral &amp; Temporal</span>
+              <span class="mono" id="vision-cff-tag">CFF —</span>
+            </div>
+            <canvas id="spectrum-canvas" width="240" height="58"></canvas>
+            <div class="vision-note" id="vision-note"></div>
+          </div>
+
+          <!-- Hearing Response Curve Overlay -->
+          <div class="hearing-inset hidden" id="hearing-inset">
+            <div class="inset-header">
+              <span>Sensor Tuning Curve</span>
+              <span class="mono" id="hearing-status">BELOW</span>
+            </div>
+            <canvas id="tuning-canvas" width="260" height="90"></canvas>
+          </div>
+
+          <!-- Drag Hint -->
+          <div class="viewport-hint" id="viewport-hint">
+            Drag to orbit · Scroll to zoom · Right-drag to pan
+          </div>
+        </div>
+      </main>
+
+      <aside class="inspector-panel">
+        <div class="panel-scroll">
+          <!-- Animal Summary Card -->
+          <section class="panel-section">
+            <div class="eyebrow" id="info-principle-label">SHADOWS / APERTURES</div>
+            <h2 id="info-title">Nautilus</h2>
+            <p class="info-desc" id="info-desc"></p>
+            <div class="info-history hidden" id="info-history"></div>
+          </section>
+
+          <!-- Mode-Specific Controls -->
+          <section class="panel-section" id="controls-optics">
+            <div class="section-title">Optical Controls</div>
+
+            <div class="control-group" id="ctrl-aperture">
+              <div class="ctrl-row">
+                <label for="sl-aperture" id="lbl-aperture">Aperture Size</label>
+                <span class="mono" id="val-aperture">0.24</span>
+              </div>
+              <input type="range" id="sl-aperture" min="0.06" max="0.85" step="0.01" value="0.24" />
+            </div>
+
+            <div class="control-group" id="ctrl-separation">
+              <div class="ctrl-row">
+                <label for="sl-separation">Source Separation</label>
+                <span class="mono" id="val-separation">0.55</span>
+              </div>
+              <input type="range" id="sl-separation" min="0.10" max="1.40" step="0.02" value="0.55" />
+            </div>
+
+            <div class="control-group" id="ctrl-focus">
+              <div class="ctrl-row">
+                <label for="sl-focus" id="lbl-focus">Focus / Accommodation</label>
+                <span class="mono" id="val-focus">0.50</span>
+              </div>
+              <input type="range" id="sl-focus" min="0.0" max="1.0" step="0.01" value="0.50" />
+            </div>
+
+            <div class="control-group" id="ctrl-rays">
+              <div class="ctrl-row">
+                <label for="sl-rays">Rays per Source</label>
+                <span class="mono" id="val-rays">15</span>
+              </div>
+              <input type="range" id="sl-rays" min="5" max="29" step="2" value="15" />
+            </div>
+
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-pulses" checked />
+                <span>Animate light pulses</span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-blocked" checked />
+                <span>Show blocked rays</span>
+              </label>
+            </div>
+            <div class="toggle-row hidden" id="row-adapt">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-dark-adapt" checked />
+                <span>Dark-adapted (clear zone open)</span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <button class="btn-secondary" id="btn-reset-cam">Reset 3D View</button>
+            </div>
+
+            <div class="key-points" id="optics-keypoints"></div>
+          </section>
+
+          <section class="panel-section hidden" id="controls-vision">
+            <div class="section-title">Vision Preview Controls</div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-strobe">Beacon Flicker Rate</label>
+                <span class="mono" id="val-strobe">60 Hz</span>
+              </div>
+              <input type="range" id="sl-strobe" min="5" max="240" step="1" value="60" />
+              <div class="ctrl-hint" id="strobe-hint">Above CFF → fused steady light</div>
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-light">Scene Brightness</label>
+                <span class="mono" id="val-light">0.85</span>
+              </div>
+              <input type="range" id="sl-light" min="0.10" max="1.00" step="0.02" value="0.85" />
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-split">Compare Split (Human | Animal)</label>
+                <span class="mono" id="val-split">45%</span>
+              </div>
+              <input type="range" id="sl-split" min="0" max="100" step="1" value="45" />
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-vision-focus">Focus / Aperture</label>
+                <span class="mono" id="val-vision-focus">0.55</span>
+              </div>
+              <input type="range" id="sl-vision-focus" min="0" max="1" step="0.02" value="0.55" />
+            </div>
+
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-compare" checked />
+                <span>Side-by-side Human reference</span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-invert" />
+                <span>Show raw retinal inversion</span>
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-section hidden" id="controls-hearing">
+            <div class="section-title">Particle-Motion Sensor</div>
+
+            <div class="sensor-pills" id="sensor-pills">
+              <button class="pill active" data-sensor="hair">Crayfish Hair</button>
+              <button class="pill" data-sensor="statolith">Octopus Statocyst</button>
+              <button class="pill" data-sensor="bee">Bee Antenna</button>
+              <button class="pill" data-sensor="moth">Moth Tympanal</button>
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-freq">Stimulus Frequency</label>
+                <span class="mono" id="val-freq">100 Hz</span>
+              </div>
+              <!-- Log scale 0..1000 mapped to 5 Hz .. 300,000 Hz -->
+              <input type="range" id="sl-freq" min="0" max="1000" step="1" value="272" />
+            </div>
+
+            <div class="preset-row">
+              <button class="btn-chip" data-freq="40">40 Hz</button>
+              <button class="btn-chip" data-freq="200">200 Hz</button>
+              <button class="btn-chip" data-freq="300">300 Hz</button>
+              <button class="btn-chip" data-freq="80000">80 kHz</button>
+              <button class="btn-chip" data-freq="220000">220 kHz</button>
+            </div>
+
+            <div class="control-group">
+              <div class="ctrl-row">
+                <label for="sl-amp">Source Amplitude</label>
+                <span class="mono" id="val-amp">0.65</span>
+              </div>
+              <input type="range" id="sl-amp" min="0.05" max="1.60" step="0.02" value="0.65" />
+            </div>
+
+            <div class="toggle-row audio-row">
+              <button class="btn-secondary" id="btn-audio">♪ Play Demo Tone</button>
+            </div>
+
+            <div class="readout-grid">
+              <div class="readout-box">
+                <span class="readout-k">Response</span>
+                <span class="readout-v mono" id="hear-resp">0.00</span>
+              </div>
+              <div class="readout-box">
+                <span class="readout-k">State</span>
+                <span class="readout-v mono" id="hear-state">Below</span>
+              </div>
+            </div>
+
+            <p class="info-desc" id="hearing-desc" style="margin-top:0.75rem;"></p>
+          </section>
+
+          <!-- Sensory Specifications Card -->
+          <section class="panel-section">
+            <div class="section-title">Published Sensory Ranges</div>
+            <div class="spec-grid">
+              <div class="spec-item">
+                <span class="spec-label">CFF (Flicker Fusion)</span>
+                <span class="spec-val" id="spec-cff">—</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Spectral Sensitivity</span>
+                <span class="spec-val" id="spec-light">—</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Sound Detection</span>
+                <span class="spec-val" id="spec-sound">—</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
