@@ -42,54 +42,22 @@
         <div class="viewport-wrap">
           <canvas id="main-canvas"></canvas>
 
-          <!-- Floating Viewport Title / Status -->
+          <!-- Minimal Floating Viewport Title -->
           <div class="viewport-badge" id="viewport-badge">
             <span class="badge-principle" id="badge-principle">Pinhole</span>
             <span class="badge-animal" id="badge-animal">Nautilus</span>
           </div>
 
-          <!-- Optics Retinal Irradiance Overlay -->
-          <div class="retina-inset" id="retina-inset">
-            <div class="inset-header">
-              <span>Retinal Image Profile</span>
-              <span class="mono" id="sep-status">Merged</span>
-            </div>
-            <canvas id="retina-graph" width="240" height="72"></canvas>
-            <div class="inset-legend">
-              <span><i class="swatch pink"></i>Source A</span>
-              <span><i class="swatch cyan"></i>Source B</span>
-              <span><i class="swatch amber"></i>Total</span>
-            </div>
-          </div>
-
-          <!-- Vision Split Label Overlay -->
+          <!-- Vision Split Label Overlay (subtle top-right pill) -->
           <div class="vision-labels hidden" id="vision-labels">
-            <span class="vlabel left" id="vlabel-left">Human Reference</span>
-            <span class="vlabel right" id="vlabel-right">Selected Animal</span>
+            <span class="vlabel left" id="vlabel-left">Human</span>
+            <span class="vlabel-sep">|</span>
+            <span class="vlabel right" id="vlabel-right">Selected</span>
           </div>
 
-          <!-- Vision Legend Overlay -->
-          <div class="vision-legend hidden" id="vision-legend">
-            <div class="inset-header">
-              <span>Spectral &amp; Temporal</span>
-              <span class="mono" id="vision-cff-tag">CFF —</span>
-            </div>
-            <canvas id="spectrum-canvas" width="240" height="58"></canvas>
-            <div class="vision-note" id="vision-note"></div>
-          </div>
-
-          <!-- Hearing Response Curve Overlay -->
-          <div class="hearing-inset hidden" id="hearing-inset">
-            <div class="inset-header">
-              <span>Sensor Tuning Curve</span>
-              <span class="mono" id="hearing-status">BELOW</span>
-            </div>
-            <canvas id="tuning-canvas" width="260" height="90"></canvas>
-          </div>
-
-          <!-- Drag Hint -->
+          <!-- Subtle Drag Hint (fades after first interaction) -->
           <div class="viewport-hint" id="viewport-hint">
-            Drag to orbit · Scroll to zoom · Right-drag to pan
+            Drag to orbit · Scroll to zoom
           </div>
         </div>
       </main>
@@ -152,6 +120,12 @@
                 <span>Show blocked rays</span>
               </label>
             </div>
+            <div class="toggle-row">
+              <label class="toggle-label">
+                <input type="checkbox" id="chk-labels" checked />
+                <span>Show 3D part labels</span>
+              </label>
+            </div>
             <div class="toggle-row hidden" id="row-adapt">
               <label class="toggle-label">
                 <input type="checkbox" id="chk-dark-adapt" checked />
@@ -160,6 +134,20 @@
             </div>
             <div class="toggle-row">
               <button class="btn-secondary" id="btn-reset-cam">Reset 3D View</button>
+            </div>
+
+            <!-- Docked Retinal Irradiance Graph (keeps 3D canvas unobstructed) -->
+            <div class="panel-graph-card" id="retina-inset">
+              <div class="inset-header">
+                <span>Retinal Image Profile</span>
+                <span class="mono" id="sep-status">Merged</span>
+              </div>
+              <canvas id="retina-graph" width="264" height="78"></canvas>
+              <div class="inset-legend">
+                <span><i class="swatch pink"></i>Source A</span>
+                <span><i class="swatch cyan"></i>Source B</span>
+                <span><i class="swatch amber"></i>Total</span>
+              </div>
             </div>
 
             <div class="key-points" id="optics-keypoints"></div>
@@ -213,6 +201,16 @@
                 <span>Show raw retinal inversion</span>
               </label>
             </div>
+
+            <!-- Docked Spectral Sensitivity Card -->
+            <div class="panel-graph-card" id="vision-legend">
+              <div class="inset-header">
+                <span>Spectral &amp; Temporal</span>
+                <span class="mono" id="vision-cff-tag">CFF —</span>
+              </div>
+              <canvas id="spectrum-canvas" width="264" height="62"></canvas>
+              <div class="vision-note" id="vision-note"></div>
+            </div>
           </section>
 
           <section class="panel-section hidden" id="controls-hearing">
@@ -263,6 +261,15 @@
                 <span class="readout-k">State</span>
                 <span class="readout-v mono" id="hear-state">Below</span>
               </div>
+            </div>
+
+            <!-- Docked Sensor Tuning Curve -->
+            <div class="panel-graph-card" id="hearing-inset">
+              <div class="inset-header">
+                <span>Sensor Tuning Curve</span>
+                <span class="mono" id="hearing-status">BELOW</span>
+              </div>
+              <canvas id="tuning-canvas" width="264" height="92"></canvas>
             </div>
 
             <p class="info-desc" id="hearing-desc" style="margin-top:0.75rem;"></p>

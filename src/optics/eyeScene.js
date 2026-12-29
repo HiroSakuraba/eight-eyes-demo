@@ -8,21 +8,21 @@ const COLOR_B = 0x7dd3fc;
 function makeLabelSprite(text, color = '#e2e8f0') {
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
-  ctx.font = '600 26px Inter, system-ui, sans-serif';
+  const font = '600 22px Inter, system-ui, sans-serif';
+  ctx.font = font;
   const metrics = ctx.measureText(text);
-  const pw = Math.ceil(metrics.width + 28);
-  const ph = 42;
+  const pw = Math.ceil(metrics.width + 20);
+  const ph = 34;
   c.width = pw;
   c.height = ph;
-  ctx.font = '600 26px Inter, system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(7, 11, 18, 0.78)';
+  ctx.font = font;
+  // Subtle translucent backing — clean & lightweight, never chunky
+  ctx.fillStyle = 'rgba(6, 10, 17, 0.52)';
   ctx.beginPath();
-  ctx.roundRect(1, 1, pw - 2, ph - 2, 10);
+  ctx.roundRect(2, 2, pw - 4, ph - 4, 8);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
   ctx.fillStyle = color;
+  ctx.globalAlpha = 0.92;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillText(text, pw / 2, ph / 2 + 1);
@@ -31,7 +31,7 @@ function makeLabelSprite(text, color = '#e2e8f0') {
   tex.minFilter = THREE.LinearFilter;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(pw * 0.0082, ph * 0.0082, 1);
+  sprite.scale.set(pw * 0.0046, ph * 0.0046, 1);
   sprite.renderOrder = 20;
   return sprite;
 }
@@ -109,17 +109,18 @@ export class EyeScene {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x060a10);
 
-    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-    this.defaultCamPos = new THREE.Vector3(-0.3, 0.65, 9.4);
-    this.defaultTarget = new THREE.Vector3(-0.25, 0, 0);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+    this.baseCamZ = 11.4;
+    this.defaultCamPos = new THREE.Vector3(-0.65, 0.55, this.baseCamZ);
+    this.defaultTarget = new THREE.Vector3(-0.65, 0, 0);
     this.camera.position.copy(this.defaultCamPos);
 
     this.controls = new OrbitControls(this.camera, domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.target.copy(this.defaultTarget);
-    this.controls.minDistance = 3.5;
-    this.controls.maxDistance = 20;
+    this.controls.minDistance = 4.0;
+    this.controls.maxDistance = 26;
 
     this.animalId = 'nautilus';
     this.params = {
@@ -129,6 +130,7 @@ export class EyeScene {
       rayCount: 17,
       showPulses: true,
       showBlocked: true,
+      showLabels: true,
       darkAdapted: true,
     };
 
@@ -308,11 +310,22 @@ export class EyeScene {
 
   setParams(partial) {
     Object.assign(this.params, partial);
+    if (partial.showLabels !== undefined) {
+      this.labelGroup.visible = this.params.showLabels;
+      if (Object.keys(partial).length === 1) return;
+    }
     this.rebuild();
   }
 
+  _fitDistanceForAspect(aspect) {
+    // Pull camera smoothly back on portrait / narrow viewports so full scene breathes
+    const scale = aspect < 1.38 ? Math.min(2.15, 1.38 / Math.max(aspect, 0.5)) : 1.0;
+    return this.baseCamZ * scale;
+  }
+
   resetCamera() {
-    this.camera.position.copy(this.defaultCamPos);
+    const z = this._fitDistanceForAspect(this.camera.aspect);
+    this.camera.position.set(this.defaultTarget.x, 0.55, z);
     this.controls.target.copy(this.defaultTarget);
     this.controls.update();
   }
@@ -348,8 +361,9 @@ export class EyeScene {
     }
 
     this._buildRays(trace.rays);
-    this._addLabel('Source A', -4.0, this.params.separation * 0.5 + 0.42, 0.15, '#f9a8d4');
-    this._addLabel('Source B', -4.0, -this.params.separation * 0.5 - 0.42, 0.15, '#bae6fd');
+    this._addLabel('Source A', -4.0, this.params.separation * 0.5 + 0.58, 0.12, '#f9a8d4');
+    this._addLabel('Source B', -4.0, -this.params.separation * 0.5 - 0.58, 0.12, '#bae6fd');
+    this.labelGroup.visible = this.params.showLabels;
   }
 
   _buildNautilus(g) {
@@ -376,8 +390,8 @@ export class EyeScene {
     const rb = new THREE.Mesh(rimGeo, rMat); rb.position.set(g.wallX, -g.halfGap, -0.72);
     this.eyeGroup.add(rt, rb);
 
-    this._addLabel('Pinhole (no lens)', g.wallX, 2.22, 0.1, '#fbbf24');
-    this._addLabel('Retina', g.retCx + g.retR - 0.15, 1.82, 0.1, '#fbbf24');
+    this._addLabel('Pinhole', g.wallX, 2.42, 0.1, '#fbbf24');
+    this._addLabel('Retina', g.retCx + g.retR + 0.25, 1.88, 0.1, '#fbbf24');
   }
 
   _buildArkClam(g) {
@@ -407,8 +421,8 @@ export class EyeScene {
       }
     }
 
-    this._addLabel('Dark Shadow Tubes', 0.2, 2.25, 0.1, '#e2e8f0');
-    this._addLabel('Photoreceptors', 1.35, -1.95, 0.1, '#2dd4bf');
+    this._addLabel('Shadow Tubes', 0.15, 2.48, 0.1, '#e2e8f0');
+    this._addLabel('Receptors', 1.15, -2.28, 0.1, '#2dd4bf');
   }
 
   _buildOctopus(g) {
@@ -445,8 +459,8 @@ export class EyeScene {
     rail.position.set(0, -1.08, -0.08);
     this.eyeGroup.add(rail);
 
-    this._addLabel('Sliding Ball Lens', g.lensCx, g.lensR + 0.35, 0.15, '#7dd3fc');
-    this._addLabel('Retina', g.retCx + g.retR - 0.15, 1.72, 0.1, '#fbbf24');
+    this._addLabel('Ball Lens', g.lensCx, g.lensR + 1.05, 0.15, '#7dd3fc');
+    this._addLabel('Retina', g.retCx + g.retR + 0.25, 1.88, 0.1, '#fbbf24');
   }
 
   _buildHuman(g) {
@@ -514,9 +528,9 @@ export class EyeScene {
     edge.position.z = -0.72;
     this.eyeGroup.add(edge);
 
-    this._addLabel('Cornea (~2/3 power)', -1.25, 1.32, 0.12, '#e0f2fe');
-    this._addLabel('Flexible Lens', g.lensX, -1.22, 0.12, '#7dd3fc');
-    this._addLabel('Retina / Fovea', g.globeCx + g.retR - 0.1, 1.65, 0.1, '#fbbf24');
+    this._addLabel('Cornea', -1.25, 1.62, 0.12, '#e0f2fe');
+    this._addLabel('Flexible Lens', g.lensX, -1.62, 0.12, '#7dd3fc');
+    this._addLabel('Retina', g.globeCx + g.retR + 0.25, 1.82, 0.1, '#fbbf24');
   }
 
   _buildBee(g) {
@@ -554,9 +568,9 @@ export class EyeScene {
       this.eyeGroup.add(rh);
     }
 
-    this._addLabel('Ommatidium Facets', -0.25, 2.25, 0.1, '#7dd3fc');
-    this._addLabel('Pigment Walls', 0.45, -2.18, 0.1, '#94a3b8');
-    this._addLabel('Rhabdoms', 1.45, 1.55, 0.1, '#facc15');
+    this._addLabel('Ommatidia', -0.25, 2.52, 0.1, '#7dd3fc');
+    this._addLabel('Pigment Walls', 0.55, -2.52, 0.1, '#94a3b8');
+    this._addLabel('Rhabdoms', 1.75, 1.82, 0.1, '#facc15');
   }
 
   _buildMoth(g) {
@@ -588,9 +602,9 @@ export class EyeScene {
       this.eyeGroup.add(cap);
     }
 
-    this._addLabel('Corneal Cones', -0.4, 2.35, 0.1, '#7dd3fc');
-    this._addLabel(g.darkAdapted ? 'Clear Zone (Open)' : 'Pigment Shields Closed', 0.85, -2.05, 0.1, g.darkAdapted ? '#bae6fd' : '#f472b6');
-    this._addLabel('Superposition Retina', 1.75, 1.35, 0.1, '#fbbf24');
+    this._addLabel('Corneal Cones', -0.35, 2.62, 0.1, '#7dd3fc');
+    this._addLabel(g.darkAdapted ? 'Clear Zone (Open)' : 'Pigment Shields', 0.85, -2.42, 0.1, g.darkAdapted ? '#bae6fd' : '#f472b6');
+    this._addLabel('Retina', 1.95, 1.55, 0.1, '#fbbf24');
   }
 
   _buildScallop(g) {
@@ -610,9 +624,9 @@ export class EyeScene {
     const bp = new THREE.Mesh(pGeo, this.mats.scallopShell); bp.position.set(g.pupilX, -(g.pupilHalf + pH * 0.5), -0.7);
     this.eyeGroup.add(tp, bp);
 
-    this._addLabel('Dual Retinas', 0.65, 1.48, 0.12, '#4ade80');
-    this._addLabel('Argentea Mirror (1965)', g.mirrorVertexX - 0.2, -1.78, 0.12, '#7dd3fc');
-    this._addLabel('Open Pupil', g.pupilX, 1.95, 0.1, '#e2e8f0');
+    this._addLabel('Dual Retinas', 0.85, 1.98, 0.12, '#4ade80');
+    this._addLabel('Argentea Mirror', g.mirrorVertexX + 0.05, -2.12, 0.12, '#7dd3fc');
+    this._addLabel('Pupil', g.pupilX, 2.22, 0.1, '#e2e8f0');
   }
 
   _buildLobster(g) {
@@ -642,9 +656,9 @@ export class EyeScene {
       this.eyeGroup.add(grp);
     }
 
-    this._addLabel('Square Mirror Boxes (1975)', -0.35, 2.38, 0.1, '#e2e8f0');
-    this._addLabel('Clear Zone', 0.85, -1.95, 0.1, '#bae6fd');
-    this._addLabel('Superposition Retina', 1.75, 1.35, 0.1, '#fbbf24');
+    this._addLabel('Mirror Boxes', -0.35, 2.64, 0.1, '#e2e8f0');
+    this._addLabel('Clear Zone', 0.92, -2.28, 0.1, '#bae6fd');
+    this._addLabel('Retina', 1.95, 1.55, 0.1, '#fbbf24');
   }
 
   _buildRays(rays) {
@@ -708,8 +722,15 @@ export class EyeScene {
   }
 
   resize(w, h) {
-    this.camera.aspect = w / Math.max(h, 1);
+    const aspect = w / Math.max(h, 1);
+    const prevAspect = this.camera.aspect;
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+    if ((!this._hasSized || Math.abs(aspect - prevAspect) > 0.04) && !this._userMoved) {
+      const z = this._fitDistanceForAspect(aspect);
+      this.camera.position.set(this.defaultTarget.x, 0.55, z);
+    }
+    this._hasSized = true;
   }
 
   update(dt) {

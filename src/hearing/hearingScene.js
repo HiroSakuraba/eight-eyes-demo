@@ -82,15 +82,16 @@ export class HearingScene {
     this.scene.background = new THREE.Color(0x060a10);
     this.scene.fog = new THREE.FogExp2(0x060a10, 0.045);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
-    this.camera.position.set(0.0, 2.2, 10.6);
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 80);
+    this.baseCamZ = 12.2;
+    this.camera.position.set(0.0, 2.1, this.baseCamZ);
 
     this.controls = new OrbitControls(this.camera, domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.target.set(0, 0, 0);
     this.controls.minDistance = 4.5;
-    this.controls.maxDistance = 18;
+    this.controls.maxDistance = 26;
 
     this.sensorMode = 'hair';
     this.freq = 100;
@@ -396,8 +397,11 @@ export class HearingScene {
   }
 
   resize(w, h) {
-    this.camera.aspect = w / Math.max(h, 1);
+    const aspect = w / Math.max(h, 1);
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+    const scale = aspect < 1.35 ? Math.min(2.1, 1.35 / Math.max(aspect, 0.5)) : 1.0;
+    this.camera.position.z = this.baseCamZ * scale;
   }
 
   update(dt) {

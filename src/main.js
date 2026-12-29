@@ -78,6 +78,7 @@ const el = {
   valRays: document.getElementById('val-rays'),
   chkPulses: document.getElementById('chk-pulses'),
   chkBlocked: document.getElementById('chk-blocked'),
+  chkLabels: document.getElementById('chk-labels'),
   rowAdapt: document.getElementById('row-adapt'),
   chkDarkAdapt: document.getElementById('chk-dark-adapt'),
   btnResetCam: document.getElementById('btn-reset-cam'),
@@ -151,14 +152,14 @@ function setMode(mode) {
   el.hearingInset.classList.toggle('hidden', mode !== 'hearing');
 
   if (mode === 'optics') {
-    el.viewportHint.textContent = 'Drag to orbit · Scroll to zoom · Right-drag to pan';
+    el.viewportHint.textContent = 'Drag to orbit · Scroll to zoom';
     updateBadge(ANIMAL_MAP[currentAnimalId]);
   } else if (mode === 'vision') {
-    el.viewportHint.textContent = 'Drag Compare Split slider · Watch strobe beacon vs CFF';
+    el.viewportHint.textContent = 'Drag Compare Split slider · Watch strobe vs CFF';
     updateVisionUI();
     updateBadge(ANIMAL_MAP[currentAnimalId]);
   } else {
-    el.viewportHint.textContent = 'Drag to orbit 3D sensor · Sweep frequency 5 Hz – 300 kHz';
+    el.viewportHint.textContent = 'Drag to orbit 3D sensor · Sweep frequency';
     el.badgePrinciple.textContent = 'Acoustic Sensing';
     el.badgeAnimal.textContent = SENSOR_INFO[hearingScene.sensorMode].name;
     updateHearingUI();
@@ -269,11 +270,21 @@ el.slRays.addEventListener('input', () => {
 });
 el.chkPulses.addEventListener('change', () => eyeScene.setParams({ showPulses: el.chkPulses.checked }));
 el.chkBlocked.addEventListener('change', () => eyeScene.setParams({ showBlocked: el.chkBlocked.checked }));
+el.chkLabels.addEventListener('change', () => eyeScene.setParams({ showLabels: el.chkLabels.checked }));
 el.chkDarkAdapt.addEventListener('change', () => {
   eyeScene.setParams({ darkAdapted: el.chkDarkAdapt.checked });
   refreshRetinaGraph();
 });
-el.btnResetCam.addEventListener('click', () => eyeScene.resetCamera());
+el.btnResetCam.addEventListener('click', () => {
+  eyeScene._userMoved = false;
+  eyeScene.resetCamera();
+});
+
+// Auto-fade drag hint after first canvas interaction so the stage stays completely clean
+canvas.addEventListener('pointerdown', () => {
+  el.viewportHint.classList.add('faded');
+  eyeScene._userMoved = true;
+}, { passive: true });
 
 // ---------- Vision Controls Wiring ----------
 function updateVisionUI() {
