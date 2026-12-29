@@ -32,6 +32,7 @@
       </nav>
 
       <div class="topbar-actions">
+        <button class="btn-top" id="btn-atlas" title="Browse 26-species sensory atlas">☰ Atlas</button>
         <button class="btn-top" id="btn-tour" title="Start guided 8-step tour">▸ Tour</button>
         <button class="btn-top accent" id="btn-quiz" title="Interactive mini-challenges">★ Quiz</button>
       </div>
@@ -223,7 +224,7 @@
                 <label for="sl-strobe">Beacon Flicker Rate</label>
                 <span class="mono" id="val-strobe">60 Hz</span>
               </div>
-              <input type="range" id="sl-strobe" min="5" max="240" step="1" value="60" />
+              <input type="range" id="sl-strobe" min="5" max="300" step="1" value="60" />
               <div class="ctrl-hint" id="strobe-hint">Above CFF → fused steady light</div>
             </div>
 
@@ -426,6 +427,31 @@
           </section>
         </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- 26-Species Comparative Sensory Atlas Modal -->
+  <div class="quiz-backdrop hidden" id="atlas-backdrop">
+    <div class="atlas-card" role="dialog" aria-modal="true" aria-labelledby="atlas-title">
+      <div class="atlas-head">
+        <div>
+          <span class="badge-principle">Comparative Reference</span>
+          <h3 id="atlas-title">26-Species Sensory Atlas</h3>
+        </div>
+        <button class="btn-chip" id="atlas-close">✕</button>
+      </div>
+      <div class="atlas-toolbar">
+        <input type="search" id="atlas-search" class="atlas-search" placeholder="Search species, UV, echolocation, snake, IR…" />
+        <div class="atlas-filters" id="atlas-filters">
+          <button class="btn-chip active" data-group="All">All (26)</button>
+          <button class="btn-chip" data-group="Mammals">Mammals</button>
+          <button class="btn-chip" data-group="Birds">Birds</button>
+          <button class="btn-chip" data-group="Reptiles">Reptiles</button>
+          <button class="btn-chip" data-group="Fish">Fish</button>
+          <button class="btn-chip" data-group="Insects">Insects</button>
+        </div>
+      </div>
+      <div class="atlas-grid" id="atlas-grid"></div>
     </div>
   </div>
 

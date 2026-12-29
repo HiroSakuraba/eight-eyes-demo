@@ -11,6 +11,7 @@ import {
   drawOscilloscopeCanvas,
 } from './hearing/hearingScene.js';
 import { drawRadarChart, CHALLENGES } from './components/widgets.js';
+import { SPECIES_ATLAS } from './data/speciesAtlas.js';
 
 // ---------- Shared Renderer ----------
 const canvas = document.getElementById('main-canvas');
@@ -41,6 +42,10 @@ let quizIdx = 0;
 let quizScore = 0;
 let quizAnswered = 0;
 
+// Atlas override state (lets any of the 26 Atlas species drive Vision / Hearing directly)
+let activeAtlasSpecies = null;
+let atlasGroup = 'All';
+
 // Log mapping for frequency slider (0..1000 → 5 Hz .. 300,000 Hz)
 const LOG_MIN = Math.log10(5);
 const LOG_MAX = Math.log10(300000);
@@ -54,6 +59,12 @@ const el = {
   modeTabs: document.querySelectorAll('.mode-tab'),
   btnTour: document.getElementById('btn-tour'),
   btnQuiz: document.getElementById('btn-quiz'),
+  btnAtlas: document.getElementById('btn-atlas'),
+  atlasBackdrop: document.getElementById('atlas-backdrop'),
+  atlasClose: document.getElementById('atlas-close'),
+  atlasSearch: document.getElementById('atlas-search'),
+  atlasFilters: document.querySelectorAll('#atlas-filters .btn-chip'),
+  atlasGrid: document.getElementById('atlas-grid'),
   badgePrinciple: document.getElementById('badge-principle'),
   badgeAnimal: document.getElementById('badge-animal'),
   viewportHint: document.getElementById('viewport-hint'),
@@ -241,11 +252,11 @@ function setMode(mode) {
   } else if (mode === 'vision') {
     el.viewportHint.textContent = 'Drag divider on canvas to compare eyes';
     updateVisionUI();
-    updateBadge(ANIMAL_MAP[currentAnimalId]);
+    updateBadge(activeAtlasSpecies ? { tag: activeAtlasSpecies.group, name: activeAtlasSpecies.name } : ANIMAL_MAP[currentAnimalId]);
   } else {
     el.viewportHint.textContent = 'Drag to orbit 3D sensor · Try bio-acoustic presets';
     el.badgePrinciple.textContent = 'Acoustic Sensing';
-    el.badgeAnimal.textContent = SENSOR_INFO[hearingScene.sensorMode].name;
+    el.badgeAnimal.textContent = activeAtlasSpecies ? `${activeAtlasSpecies.name} → ${SENSOR_INFO[hearingScene.sensorMode].name}` : SENSOR_INFO[hearingScene.sensorMode].name;
     updateHearingUI();
   }
 }
@@ -267,7 +278,8 @@ function updateBadge(animal) {
   el.badgeAnimal.textContent = animal.name;
 }
 
-function selectAnimal(id) {
+function selectAnimal(id, clearAtlas = true) {
+  if (clearAtlas) activeAtlasSpecies = null;
   currentAnimalId = id;
   const animal = ANIMAL_MAP[id];
 
@@ -489,7 +501,19 @@ el.btnStopMedia.addEventListener('click', () => {
 });
 
 function updateVisionUI() {
-  const animal = ANIMAL_MAP[currentAnimalId];
+  const baseAnimal = ANIMAL_MAP[currentAnimalId];
+  const animal = activeAtlasSpecies
+    ? {
+        name: activeAtlasSpecies.name,
+        sensory: {
+          cffHz: activeAtlasSpecies.cffHz,
+          cffKnown: !activeAtlasSpecies.est,
+          visionMode: activeAtlasSpecies.visionMode,
+          peaks: activeAtlasSpecies.peaks,
+          visionNote: `${activeAtlasSpecies.sci} — ${activeAtlasSpecies.note}`,
+        },
+      }
+    : baseAnimal;
   const leftAnimal = ANIMAL_MAP[currentLeftAnimalId];
   const strobe = +el.slStrobe.value;
   const cff = animal.sensory.cffHz;
@@ -497,7 +521,7 @@ function updateVisionUI() {
   el.valStrobe.textContent = `${strobe} Hz`;
   el.vlabelLeft.textContent = leftAnimal.name;
   el.vlabelRight.textContent = animal.name;
-  el.visionCffTag.textContent = animal.sensory.cffKnown ? `CFF ≈ ${cff} Hz` : 'CFF est.';
+  el.visionCffTag.textContent = animal.sensory.cffKnown ? `CFF ≈ ${cff} Hz` : `CFF ~${cff} Hz (est.)`;
   el.visionNote.textContent = animal.sensory.visionNote;
 
   if (strobe >= cff) {
@@ -513,6 +537,7 @@ function updateVisionUI() {
   drawSpectrumCanvas(el.spectrumCanvas, animal);
   refreshRadar();
 
+  visionPreview.setAnimal(animal);
   visionPreview.setLeftAnimal(leftAnimal);
   visionPreview.setParams({
     scene: currentSceneId,
@@ -522,7 +547,7 @@ function updateVisionUI() {
     focus: +el.slVisionFocus.value,
     compare: el.chkCompare.checked,
     polarize: el.chkPolarize.checked,
-    scallopRetina: currentAnimalId === 'scallop' && el.chkScallopDistal.checked,
+    scallopRetina: !activeAtlasSpecies && currentAnimalId === 'scallop' && el.chkScallopDistal.checked,
     invert: el.chkInvert.checked,
   });
 }
@@ -657,6 +682,99 @@ el.tourNext.addEventListener('click', () => {
   tourIdx = (tourIdx + 1) % ANIMALS.length;
   selectAnimal(ANIMALS[tourIdx].id);
   renderTour();
+});
+
+// ---------- 26-Species Sensory Atlas Modal ----------
+function renderAtlas() {
+  const q = el.atlasSearch.value.trim().toLowerCase();
+  const list = SPECIES_ATLAS.filter((s) => {
+    if (atlasGroup !== 'All' && s.group !== atlasGroup) return false;
+    if (!q) return true;
+    return [s.name, s.sci, s.group, s.optic, s.light, s.hearing, s.badge, s.note]
+      .join(' ')
+      .toLowerCase()
+      .includes(q);
+  });
+
+  el.atlasGrid.innerHTML = '';
+  for (const s of list) {
+    const card = document.createElement('div');
+    card.className = 'sp-card';
+    const peaksHtml = s.peaks
+      .map((p) => `<span class="pk-pill" style="color:${p.color}">${p.label}</span>`)
+      .join('');
+    card.innerHTML = `
+      <div class="sp-top">
+        <div>
+          <div class="sp-name">${s.name}</div>
+          <div class="sp-sci">${s.sci}</div>
+        </div>
+        <span class="sp-badge">${s.badge}</span>
+      </div>
+      <div class="sp-meta">
+        <div><strong>Optics:</strong> ${s.optic}</div>
+        <div><strong>CFF:</strong> ${s.cff}${s.est ? '<span class="sp-est">est.</span>' : ''}</div>
+        <div><strong>Hearing:</strong> ${s.hearing}</div>
+      </div>
+      <div class="sp-peaks">${peaksHtml}</div>
+      <div class="sp-note">${s.note}</div>
+      <div class="sp-actions">
+        <button data-act="vision">Preview Vision</button>
+        <button data-act="hearing">Load Hearing</button>
+      </div>
+    `;
+    card.querySelector('[data-act="vision"]').addEventListener('click', () => {
+      activeAtlasSpecies = s;
+      currentAnimalId = s.eyeModel;
+      document.querySelectorAll('.animal-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.id === s.eyeModel);
+      });
+      el.atlasBackdrop.classList.add('hidden');
+      setMode('vision');
+      el.specCff.textContent = `${s.cff}${s.est ? ' (est.)' : ''}`;
+      el.specLight.textContent = s.light;
+      el.specSound.textContent = s.hearing;
+      el.infoTitle.textContent = s.name;
+      el.infoPrincipleLabel.textContent = `${s.group.toUpperCase()} · ${s.sci.toUpperCase()}`;
+      el.infoDesc.textContent = `${s.optic}. ${s.note}`;
+      el.infoHistory.classList.add('hidden');
+      updateVisionUI();
+    });
+    card.querySelector('[data-act="hearing"]').addEventListener('click', () => {
+      activeAtlasSpecies = s;
+      el.atlasBackdrop.classList.add('hidden');
+      el.slFreq.value = freqToSlider(s.sampleFreq);
+      el.stimPresets.forEach((c) => c.classList.toggle('active', c.dataset.preset === 'manual'));
+      hearingScene.setParams({ preset: 'manual' });
+      setSensor(s.sensor);
+      setMode('hearing');
+      el.specCff.textContent = `${s.cff}${s.est ? ' (est.)' : ''}`;
+      el.specLight.textContent = s.light;
+      el.specSound.textContent = s.hearing;
+      el.infoTitle.textContent = s.name;
+      el.infoPrincipleLabel.textContent = `${s.group.toUpperCase()} · ${s.sci.toUpperCase()}`;
+      el.infoDesc.textContent = `${s.optic}. ${s.note}`;
+      el.infoHistory.classList.add('hidden');
+    });
+    el.atlasGrid.appendChild(card);
+  }
+}
+
+el.btnAtlas.addEventListener('click', () => {
+  renderAtlas();
+  el.atlasBackdrop.classList.remove('hidden');
+});
+el.atlasClose.addEventListener('click', () => el.atlasBackdrop.classList.add('hidden'));
+el.atlasBackdrop.addEventListener('click', (e) => {
+  if (e.target === el.atlasBackdrop) el.atlasBackdrop.classList.add('hidden');
+});
+el.atlasSearch.addEventListener('input', renderAtlas);
+el.atlasFilters.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    atlasGroup = btn.dataset.group;
+    el.atlasFilters.forEach((b) => b.classList.toggle('active', b === btn));
+    renderAtlas();
+  });
 });
 
 // ---------- Mini-Challenges Modal ----------
