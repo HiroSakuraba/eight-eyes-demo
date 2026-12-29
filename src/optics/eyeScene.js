@@ -141,7 +141,14 @@ export class EyeScene {
       showBlocked: true,
       showLabels: true,
       darkAdapted: true,
+      lightMode: 'points',
     };
+
+    // Raycaster helpers for direct 3D dragging of Source A / Source B orbs
+    this.raycaster = new THREE.Raycaster();
+    this.dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    this.dragPoint = new THREE.Vector3();
+    this.draggingSource = false;
 
     this.time = 0;
     this.lastTrace = null;
@@ -356,9 +363,15 @@ export class EyeScene {
     const trace = traceEye(this.animalId, this.params);
     this.lastTrace = trace;
 
-    // Position the two light sources
+    // Position the two light sources (hide point orbs in parallel sunbeam mode)
+    const isParallel = this.params.lightMode === 'parallel';
+    const isDim = this.params.lightMode === 'dim';
+    this.srcOrbA.visible = !isParallel;
+    this.srcOrbB.visible = !isParallel;
     this.srcOrbA.position.set(-4.0, this.params.separation * 0.5, 0);
     this.srcOrbB.position.set(-4.0, -this.params.separation * 0.5, 0);
+    this.srcOrbA.scale.setScalar(isDim ? 0.65 : 1.0);
+    this.srcOrbB.scale.setScalar(isDim ? 0.65 : 1.0);
 
     // Build eye-specific 3D cutaway model
     switch (this.animalId) {
@@ -373,8 +386,12 @@ export class EyeScene {
     }
 
     this._buildRays(trace.rays);
-    this._addLabel('Source A', -4.0, this.params.separation * 0.5 + 0.58, 0.12, '#f9a8d4');
-    this._addLabel('Source B', -4.0, -this.params.separation * 0.5 - 0.58, 0.12, '#bae6fd');
+    if (!isParallel) {
+      this._addLabel('Source A', -4.0, this.params.separation * 0.5 + 0.58, 0.12, '#f9a8d4');
+      this._addLabel('Source B', -4.0, -this.params.separation * 0.5 - 0.58, 0.12, '#bae6fd');
+    } else {
+      this._addLabel('Parallel Beams', -3.6, 1.55, 0.12, '#e2e8f0');
+    }
     this.labelGroup.visible = this.params.showLabels;
   }
 
@@ -664,10 +681,14 @@ export class EyeScene {
       const vpts = ray.points.map(([x, y]) => new THREE.Vector3(x, y, zOff));
       const geo = new THREE.BufferGeometry().setFromPoints(vpts);
       const color = ray.sourceIdx === 0 ? COLOR_A : COLOR_B;
+      const isDim = this.params.lightMode === 'dim';
+      const dimScale = isDim
+        ? (this.animalId === 'moth' || this.animalId === 'lobster' ? 0.85 : 0.34)
+        : 1.0;
       const mat = new THREE.LineBasicMaterial({
         color,
         transparent: true,
-        opacity: ray.blocked ? 0.22 : 0.78,
+        opacity: (ray.blocked ? 0.20 : 0.78) * dimScale,
         blending: ray.blocked ? THREE.NormalBlending : THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -771,6 +792,31 @@ export class EyeScene {
 
   render(renderer) {
     renderer.render(this.scene, this.camera);
+  }
+
+  // Hit-test Source A / Source B orbs for direct 3D dragging
+  hitTestSource(clientX, clientY, domElement) {
+    if (this.params.lightMode === 'parallel') return false;
+    const rect = domElement.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
+    const hits = this.raycaster.intersectObjects([this.srcOrbA, this.srcOrbB], false);
+    return hits.length > 0;
+  }
+
+  dragSourceTo(clientX, clientY, domElement) {
+    const rect = domElement.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
+    if (this.raycaster.ray.intersectPlane(this.dragPlane, this.dragPoint)) {
+      const sep = Math.max(0.10, Math.min(1.40, Math.abs(this.dragPoint.y) * 2));
+      this.params.separation = sep;
+      this.rebuild();
+      return sep;
+    }
+    return null;
   }
 
   dispose() {

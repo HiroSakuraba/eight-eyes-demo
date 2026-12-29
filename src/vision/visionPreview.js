@@ -39,6 +39,9 @@ const FRAG = /* glsl */ `
   uniform int uInvert;         // 0 or 1
   uniform int uPolarize;       // 0 or 1
   uniform int uScallopRetina;  // 0 = proximal (image), 1 = distal (motion off-response)
+  uniform sampler2D uCustomTex;
+  uniform int uUseCustom;
+  uniform float uCustomAspect;
 
   const float PI = 3.14159265359;
   const float GOLDEN = 2.39996323;
@@ -66,6 +69,22 @@ const FRAG = /* glsl */ `
     float aspect = uResolution.x / max(uResolution.y, 1.0);
     vec2 wp = vec2(p.x * min(aspect, 1.78), p.y);
     polOut = vec2(0.0);
+
+    if (uUseCustom == 1) {
+      // Aspect-preserving cover mapping for uploaded photo or live webcam
+      vec2 cuv = uv - 0.5;
+      float r = aspect / max(uCustomAspect, 0.2);
+      if (r > 1.0) cuv.y /= r;
+      else cuv.x *= r;
+      cuv += 0.5;
+      vec3 texRgb = texture2D(uCustomTex, clamp(cuv, 0.0, 1.0)).rgb;
+      // Approximate UV reflectance from bright yellow/violet/blue features (gives fun bee contrast!)
+      float uvEst = clamp(texRgb.b * 0.85 + max(0.0, texRgb.r - texRgb.g) * 0.35, 0.0, 1.0);
+      // Estimate polarization from local luminance gradient & sky blue
+      float lum = dot(texRgb, vec3(0.299, 0.587, 0.114));
+      polOut = vec2(clamp(texRgb.b * 0.6 + abs(lum - 0.5) * 0.5, 0.0, 1.0), atan(cuv.y - 0.5, cuv.x - 0.5));
+      return vec4(texRgb * lightScale, uvEst * lightScale);
+    }
 
     vec3 rgb = vec3(0.0);
     float uvBand = 0.0;
@@ -533,7 +552,13 @@ export class VisionPreview {
       uInvert: { value: 0 },
       uPolarize: { value: 0 },
       uScallopRetina: { value: 0 },
+      uCustomTex: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },
+      uUseCustom: { value: 0 },
+      uCustomAspect: { value: 1.33 },
     };
+    this.videoEl = null;
+    this.mediaStream = null;
+    this.customTex = null;
 
     const geo = new THREE.PlaneGeometry(2, 2);
     const mat = new THREE.ShaderMaterial({
@@ -581,7 +606,71 @@ export class VisionPreview {
     renderer.render(this.scene, this.camera);
   }
 
+  async startWebcam() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Webcam API unavailable on this browser');
+    }
+    this.stopCustomMedia();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    await video.play();
+    const tex = new THREE.VideoTexture(video);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    this.mediaStream = stream;
+    this.videoEl = video;
+    this.customTex = tex;
+    this.uniforms.uCustomTex.value = tex;
+    this.uniforms.uCustomAspect.value = (video.videoWidth || 16) / Math.max(video.videoHeight || 9, 1);
+    this.uniforms.uUseCustom.value = 1;
+  }
+
+  loadImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        this.stopCustomMedia();
+        const tex = new THREE.Texture(img);
+        tex.needsUpdate = true;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        this.customTex = tex;
+        this.uniforms.uCustomTex.value = tex;
+        this.uniforms.uCustomAspect.value = img.naturalWidth / Math.max(img.naturalHeight, 1);
+        this.uniforms.uUseCustom.value = 1;
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      img.onerror = (err) => { URL.revokeObjectURL(url); reject(err); };
+      img.src = url;
+    });
+  }
+
+  stopCustomMedia() {
+    if (this.mediaStream) {
+      this.mediaStream.getTracks().forEach((t) => t.stop());
+      this.mediaStream = null;
+    }
+    if (this.videoEl) {
+      this.videoEl.srcObject = null;
+      this.videoEl = null;
+    }
+    if (this.customTex) {
+      this.customTex.dispose();
+      this.customTex = null;
+    }
+    this.uniforms.uUseCustom.value = 0;
+  }
+
   dispose() {
+    this.stopCustomMedia();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
   }

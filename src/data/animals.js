@@ -8,6 +8,12 @@ export const ANIMALS = [
     description:
       'A tiny pupil casts a dim, inverted image straight onto the curved back retina with no lens or cornea. Smaller holes sharpen the image until diffraction takes over, while starving the retina of light.',
     history: null,
+    tourBlurb: 'Start here: the simplest image-forming eye uses zero lenses — just a dark box with a tiny hole.',
+    techTwin: {
+      title: 'Camera Obscura / Pinhole Camera',
+      note: 'Same exact geometry used by early Renaissance projection rooms and lensless pinhole photography — infinite depth of field, very low brightness.',
+    },
+    scores: { resolution: 22, sensitivity: 18, speed: 30, spectrum: 20, fov: 62 },
     keyPoints: [
       'Open to seawater — no refractive lens surface.',
       'Shrinking the aperture narrows each ray cone (less blur) but cuts brightness dramatically.',
@@ -24,7 +30,7 @@ export const ANIMALS = [
     },
     sensory: {
       cff: 'No published values found.',
-      cffHz: 45, // nominal for simulation demo
+      cffHz: 45,
       cffKnown: false,
       light: 'Monochromatic. Visual pigment λmax ≈ 465–467 nm (blue), tuned for deep water & bioluminescence.',
       sound: 'Underwater vibrations; particle-motion sensitive like other cephalopods, no precise frequency range reported.',
@@ -43,6 +49,12 @@ export const ANIMALS = [
     description:
       'Radiating dark pigmented tubes line the mantle edge. Each tube only passes light traveling nearly straight down its axis, blocking oblique rays against the dark walls — simple directional "burglar alarm" vision.',
     history: null,
+    tourBlurb: 'Instead of one hole, ark clams pack a fan of dark tunnels that trigger the moment a shadow passes across them.',
+    techTwin: {
+      title: 'Baffled PIR Motion Sensors & Collimators',
+      note: 'Security motion detectors and optical star-trackers use opaque dark tubes (baffles) to block off-axis glare and detect only narrow directional changes.',
+    },
+    scores: { resolution: 14, sensitivity: 32, speed: 24, spectrum: 28, fov: 86 },
     keyPoints: [
       'Pure shadow sorting: no lenses, no mirrors.',
       'Wider/shorter tubes let in more light but widen the acceptance angle (blurrier motion detection).',
@@ -78,6 +90,12 @@ export const ANIMALS = [
     description:
       'Because seawater matches the cornea’s refractive index, a spherical high-index ball lens (gradient index in real cephalopods) does all the focusing. Like a camera, the octopus focuses by moving the entire lens forward or backward.',
     history: null,
+    tourBlurb: 'Adding a glass-like sphere gathers far more light than a pinhole — and sliding it back and forth focuses like a DSLR.',
+    techTwin: {
+      title: 'Camera Objective & GRIN Ball Lenses',
+      note: 'DSLRs focus by translating rigid lens elements along the axis; fiber-optic couplers use spherical gradient-index (GRIN) ball lenses to kill spherical aberration.',
+    },
+    scores: { resolution: 82, sensitivity: 74, speed: 46, spectrum: 22, fov: 72 },
     keyPoints: [
       'Refracts strongly at both front and rear surfaces of the sphere.',
       'Slide "Lens Position" to shift the focal plane cleanly onto the curved retina.',
@@ -114,6 +132,12 @@ export const ANIMALS = [
     description:
       'In air, the curved cornea performs roughly two-thirds of the eye’s total focusing power. The flexible crystalline lens fine-tunes focus through accommodation — thickening to bend rays from nearby objects sharply onto the fovea.',
     history: null,
+    tourBlurb: 'In air, our cornea bends most of the light while a soft deformable lens changes shape to snap close or far objects into focus.',
+    techTwin: {
+      title: 'Liquid Tunable / Adaptive Lenses',
+      note: 'Modern autofocus wearables and machine-vision cameras mimic the crystalline lens using fluid chambers that bulge or flatten electrically with zero sliding parts.',
+    },
+    scores: { resolution: 95, sensitivity: 62, speed: 38, spectrum: 78, fov: 64 },
     keyPoints: [
       'Four refractive interfaces: air → cornea → aqueous → lens → vitreous.',
       'Drag "Accommodation" to bulge or flatten the crystalline lens.',
@@ -135,7 +159,7 @@ export const ANIMALS = [
       cffKnown: true,
       light: '≈ 380–700 nm (visible). Cones: 420 nm (S), 534 nm (M), 564 nm (L); rod peak ≈ 498 nm.',
       sound: '≈ 20 Hz – 20 kHz (pressure-wave hearing via middle/inner ear).',
-      defaultSensor: 'hair',
+      defaultSensor: 'human',
       visionMode: 3,
       peaks: [
         { nm: 420, color: '#60a5fa', label: 'S 420' },
@@ -154,6 +178,12 @@ export const ANIMALS = [
     description:
       'In an apposition compound eye, hundreds of tiny hexagonal ommatidia sit behind opaque pigment walls. Each facet lens focuses light from one narrow direction onto its own rhabdom receptor — producing a crisp, bright-daylight angular mosaic.',
     history: null,
+    tourBlurb: 'Instead of one giant camera, bees tile hundreds of isolated mini-lenses — sacrificing crispness for blistering speed and UV color.',
+    techTwin: {
+      title: 'Light-Field / Multi-Camera Drone Arrays',
+      note: 'Ultra-thin wafer cameras and autonomous micro-drones pack grids of microlenses to achieve wide panoramic vision and instant motion estimation.',
+    },
+    scores: { resolution: 42, sensitivity: 48, speed: 98, spectrum: 92, fov: 94 },
     keyPoints: [
       'Opaque pigment walls prevent light from leaking between neighboring facets.',
       'One ommatidium = one image sample; resolution depends on facet count & angle.',
@@ -193,6 +223,12 @@ export const ANIMALS = [
     description:
       'In a refracting superposition compound eye, a wide transparent "clear zone" separates the faceted cornea from the retina. Gradient-index cones bend rays from many adjacent lenses onto the same receptor point for huge sensitivity in moonlight.',
     history: null,
+    tourBlurb: 'Pull out the pigment walls to open a clear zone: suddenly dozens of neighboring lenses pool their moonlight onto one bright spot!',
+    techTwin: {
+      title: 'Night-Vision Image Intensifiers & Microlens Concentrators',
+      note: 'Pooling photons across multiple apertures mirrors astronomical multi-mirror light buckets and low-light computational burst stacking.',
+    },
+    scores: { resolution: 34, sensitivity: 96, speed: 62, spectrum: 85, fov: 92 },
     keyPoints: [
       'Toggle dark-adapted vs light-adapted to slide pigment shields into the clear zone.',
       'When dark-adapted, dozens of facets superpose light onto one retina patch.',
@@ -233,6 +269,12 @@ export const ANIMALS = [
       'Instead of focusing with a lens, the scallop’s brilliant blue eye sends light right through two translucent retinas to a concave multilayer crystal mirror (the argentea) lining the back wall. Reflected rays converge back onto the retina.',
     history:
       'Michael Land (1965) discovered that Pecten maximus forms an image by reflection from a concave multilayer mirror, overturning the assumption that animal camera eyes only use lenses.',
+    tourBlurb: 'Plot twist: light sails right through two translucent retinas and bounces off a curved biological telescope mirror behind them.',
+    techTwin: {
+      title: 'Reflecting Telescopes (Newtonian / JWST)',
+      note: 'Curved multilayer crystal mirrors reflect without chromatic aberration — the same reason giant space telescopes use mirrors instead of heavy glass lenses.',
+    },
+    scores: { resolution: 58, sensitivity: 78, speed: 34, spectrum: 50, fov: 88 },
     keyPoints: [
       'Rays pass through the open pupil & dual retinas before hitting the mirror.',
       'Law of reflection (θi = θr) bends diverging rays backward to focus.',
@@ -273,6 +315,12 @@ export const ANIMALS = [
       'Unlike hexagonal bee facets, decapod crustaceans arrange thousands of square, silvered mirror tubes radially around a clear zone. Orthogonal reflecting planes bounce rays by exact geometry to converge onto a superposition image.',
     history:
       'Klaus Vogt (1975) demonstrated the orthogonal reflecting mirror-box optics of the crayfish eye — the same principle later adapted for NASA X-ray lobster-eye telescopes.',
+    tourBlurb: 'Finale: square silvered mirror boxes redirect rays by pure 90° reflection — inspiring NASA’s wide-field X-ray space telescopes.',
+    techTwin: {
+      title: 'NASA X-Ray Lobster-Eye Telescopes',
+      note: 'Because X-rays pierce glass lenses, astrophysicists copied lobster square-pore mirror arrays directly to focus high-energy sky events across ultra-wide fields.',
+    },
+    scores: { resolution: 38, sensitivity: 88, speed: 36, spectrum: 56, fov: 96 },
     keyPoints: [
       'Flat orthogonal mirrors reflect incoming rays with θi = θr toward a common center.',
       'Works across wide viewing angles with zero chromatic aberration.',

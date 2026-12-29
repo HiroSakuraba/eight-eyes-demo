@@ -10,6 +10,7 @@ import {
   drawTuningCanvas,
   drawOscilloscopeCanvas,
 } from './hearing/hearingScene.js';
+import { drawRadarChart, CHALLENGES } from './components/widgets.js';
 
 // ---------- Shared Renderer ----------
 const canvas = document.getElementById('main-canvas');
@@ -29,8 +30,18 @@ let currentAnimalId = 'nautilus';
 let currentLeftAnimalId = 'human';
 let currentSceneId = 0;
 let draggingSplit = false;
+let dragging3DSource = false;
 
-// Helper: log mapping for frequency slider (0..1000 → 5 Hz .. 300,000 Hz)
+// Guided tour state
+let tourActive = false;
+let tourIdx = 0;
+
+// Quiz state
+let quizIdx = 0;
+let quizScore = 0;
+let quizAnswered = 0;
+
+// Log mapping for frequency slider (0..1000 → 5 Hz .. 300,000 Hz)
 const LOG_MIN = Math.log10(5);
 const LOG_MAX = Math.log10(300000);
 const sliderToFreq = (v) => 10 ** (LOG_MIN + (v / 1000) * (LOG_MAX - LOG_MIN));
@@ -41,9 +52,31 @@ const formatFreq = (f) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)
 const el = {
   animalList: document.getElementById('animal-list'),
   modeTabs: document.querySelectorAll('.mode-tab'),
+  btnTour: document.getElementById('btn-tour'),
+  btnQuiz: document.getElementById('btn-quiz'),
   badgePrinciple: document.getElementById('badge-principle'),
   badgeAnimal: document.getElementById('badge-animal'),
   viewportHint: document.getElementById('viewport-hint'),
+
+  // Tour
+  tourBar: document.getElementById('tour-bar'),
+  tourStep: document.getElementById('tour-step'),
+  tourText: document.getElementById('tour-text'),
+  tourPrev: document.getElementById('tour-prev'),
+  tourNext: document.getElementById('tour-next'),
+  tourClose: document.getElementById('tour-close'),
+
+  // Quiz
+  quizBackdrop: document.getElementById('quiz-backdrop'),
+  quizBadge: document.getElementById('quiz-badge'),
+  quizScore: document.getElementById('quiz-score'),
+  quizClose: document.getElementById('quiz-close'),
+  quizTitle: document.getElementById('quiz-title'),
+  quizPrompt: document.getElementById('quiz-prompt'),
+  quizOptions: document.getElementById('quiz-options'),
+  quizFeedback: document.getElementById('quiz-feedback'),
+  quizTry: document.getElementById('quiz-try'),
+  quizNext: document.getElementById('quiz-next'),
 
   // Docked Graphs / Overlays
   retinaInset: document.getElementById('retina-inset'),
@@ -60,12 +93,17 @@ const el = {
   tuningCanvas: document.getElementById('tuning-canvas'),
   scopeCanvas: document.getElementById('scope-canvas'),
   hearingStatus: document.getElementById('hearing-status'),
+  radarCanvas: document.getElementById('radar-canvas'),
+  radarLblMain: document.getElementById('radar-lbl-main'),
+  radarLblCmp: document.getElementById('radar-lbl-cmp'),
 
   // Animal info
   infoPrincipleLabel: document.getElementById('info-principle-label'),
   infoTitle: document.getElementById('info-title'),
   infoDesc: document.getElementById('info-desc'),
   infoHistory: document.getElementById('info-history'),
+  twinTitle: document.getElementById('twin-title'),
+  twinNote: document.getElementById('twin-note'),
   specCff: document.getElementById('spec-cff'),
   specLight: document.getElementById('spec-light'),
   specSound: document.getElementById('spec-sound'),
@@ -76,6 +114,7 @@ const el = {
   ctrlHearing: document.getElementById('controls-hearing'),
 
   // Optics inputs
+  lightModePills: document.querySelectorAll('#light-mode-pills .btn-chip'),
   lblAperture: document.getElementById('lbl-aperture'),
   slAperture: document.getElementById('sl-aperture'),
   valAperture: document.getElementById('val-aperture'),
@@ -97,6 +136,10 @@ const el = {
 
   // Vision inputs
   scenePills: document.querySelectorAll('#scene-pills .pill'),
+  btnWebcam: document.getElementById('btn-webcam'),
+  inpPhoto: document.getElementById('inp-photo'),
+  btnStopMedia: document.getElementById('btn-stop-media'),
+  mediaStatus: document.getElementById('media-status'),
   selCompare: document.getElementById('sel-compare'),
   ctrlComparePick: document.getElementById('ctrl-compare-pick'),
   slStrobe: document.getElementById('sl-strobe'),
@@ -144,7 +187,14 @@ for (const animal of ANIMALS) {
     </div>
     <div class="animal-mech">${animal.shortMech}</div>
   `;
-  btn.addEventListener('click', () => selectAnimal(animal.id));
+  btn.addEventListener('click', () => {
+    const idx = ANIMALS.findIndex((a) => a.id === animal.id);
+    if (tourActive && idx >= 0) {
+      tourIdx = idx;
+      renderTour();
+    }
+    selectAnimal(animal.id);
+  });
   el.animalList.appendChild(btn);
 
   const opt = document.createElement('option');
@@ -157,9 +207,14 @@ for (const animal of ANIMALS) {
 // ---------- Mode Switching ----------
 function setMode(mode) {
   currentMode = mode;
-  if (mode !== 'hearing') hearingScene.stopAudio();
-  el.btnAudio.classList.remove('active');
-  el.btnAudio.textContent = '♪ Play Demo Tone';
+  if (mode !== 'hearing') {
+    hearingScene.stopAudio();
+    el.btnAudio.classList.remove('active');
+    el.btnAudio.textContent = '♪ Play Demo Tone';
+  }
+  if (mode !== 'vision' && visionPreview.mediaStream) {
+    stopCustomMedia();
+  }
 
   el.modeTabs.forEach((t) => {
     const active = t.dataset.mode === mode;
@@ -181,7 +236,7 @@ function setMode(mode) {
   el.hearingInset.classList.toggle('hidden', mode !== 'hearing');
 
   if (mode === 'optics') {
-    el.viewportHint.textContent = 'Drag to orbit · Scroll to zoom';
+    el.viewportHint.textContent = 'Drag to orbit · Drag A/B orbs · Scroll to zoom';
     updateBadge(ANIMAL_MAP[currentAnimalId]);
   } else if (mode === 'vision') {
     el.viewportHint.textContent = 'Drag divider on canvas to compare eyes';
@@ -196,6 +251,15 @@ function setMode(mode) {
 }
 
 el.modeTabs.forEach((t) => t.addEventListener('click', () => setMode(t.dataset.mode)));
+
+// ---------- Radar Chart Refresh ----------
+function refreshRadar() {
+  const main = ANIMAL_MAP[currentAnimalId];
+  const cmp = ANIMAL_MAP[currentLeftAnimalId];
+  drawRadarChart(el.radarCanvas, main, cmp);
+  el.radarLblMain.textContent = main.name;
+  el.radarLblCmp.textContent = cmp.id === main.id ? '—' : cmp.name;
+}
 
 // ---------- Animal Selection ----------
 function updateBadge(animal) {
@@ -220,6 +284,8 @@ function selectAnimal(id) {
   } else {
     el.infoHistory.classList.add('hidden');
   }
+  el.twinTitle.textContent = animal.techTwin.title;
+  el.twinNote.textContent = animal.techTwin.note;
 
   el.specCff.textContent = animal.sensory.cff;
   el.specLight.textContent = animal.sensory.light;
@@ -247,6 +313,7 @@ function selectAnimal(id) {
 
   eyeScene.setAnimal(id, { ...d, darkAdapted: true });
   refreshRetinaGraph();
+  refreshRadar();
 
   // Vision preview update
   el.rowScallopRetina.classList.toggle('hidden', id !== 'scallop');
@@ -273,6 +340,15 @@ function refreshRetinaGraph() {
 }
 
 // ---------- Optics Controls Wiring ----------
+el.lightModePills.forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const lmode = chip.dataset.lmode;
+    el.lightModePills.forEach((c) => c.classList.toggle('active', c === chip));
+    eyeScene.setParams({ lightMode: lmode });
+    refreshRetinaGraph();
+  });
+});
+
 el.slAperture.addEventListener('input', () => {
   const v = +el.slAperture.value;
   el.valAperture.textContent = v.toFixed(2);
@@ -309,7 +385,7 @@ el.btnResetCam.addEventListener('click', () => {
   eyeScene.resetCamera();
 });
 
-// Auto-fade drag hint + interactive Vision split drag directly on canvas!
+// Canvas pointer handling: Vision split-drag AND 3D Source A/B orb drag!
 function updateSplitFromPointer(clientX) {
   const rect = canvas.getBoundingClientRect();
   const frac = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / Math.max(rect.width, 1)));
@@ -322,28 +398,96 @@ function updateSplitFromPointer(clientX) {
 canvas.addEventListener('pointerdown', (e) => {
   el.viewportHint.classList.add('faded');
   eyeScene._userMoved = true;
+
   if (currentMode === 'vision' && el.chkCompare.checked) {
     draggingSplit = true;
     canvas.setPointerCapture(e.pointerId);
     updateSplitFromPointer(e.clientX);
+    return;
+  }
+
+  if (currentMode === 'optics' && eyeScene.hitTestSource(e.clientX, e.clientY, canvas)) {
+    dragging3DSource = true;
+    eyeScene.controls.enabled = false;
+    canvas.style.cursor = 'ns-resize';
+    canvas.setPointerCapture(e.pointerId);
   }
 }, { passive: true });
 
 canvas.addEventListener('pointermove', (e) => {
   if (draggingSplit && currentMode === 'vision') {
     updateSplitFromPointer(e.clientX);
+  } else if (dragging3DSource && currentMode === 'optics') {
+    const sep = eyeScene.dragSourceTo(e.clientX, e.clientY, canvas);
+    if (sep !== null) {
+      el.slSeparation.value = sep.toFixed(2);
+      el.valSeparation.textContent = sep.toFixed(2);
+      refreshRetinaGraph();
+    }
   }
 });
 
-canvas.addEventListener('pointerup', (e) => {
+function endCanvasDrag(e) {
   if (draggingSplit) {
     draggingSplit = false;
     try { canvas.releasePointerCapture(e.pointerId); } catch {}
   }
-});
-canvas.addEventListener('pointercancel', () => { draggingSplit = false; });
+  if (dragging3DSource) {
+    dragging3DSource = false;
+    eyeScene.controls.enabled = currentMode === 'optics';
+    canvas.style.cursor = 'grab';
+    try { canvas.releasePointerCapture(e.pointerId); } catch {}
+  }
+}
+canvas.addEventListener('pointerup', endCanvasDrag);
+canvas.addEventListener('pointercancel', endCanvasDrag);
 
-// ---------- Vision Controls Wiring ----------
+// ---------- Vision Controls & Custom Media (Webcam / Photo) ----------
+function stopCustomMedia() {
+  visionPreview.stopCustomMedia();
+  el.btnStopMedia.classList.add('hidden');
+  el.mediaStatus.classList.add('hidden');
+}
+
+el.btnWebcam.addEventListener('click', async () => {
+  try {
+    el.mediaStatus.textContent = 'Requesting camera…';
+    el.mediaStatus.style.color = '#7dd3fc';
+    el.mediaStatus.classList.remove('hidden');
+    await visionPreview.startWebcam();
+    el.mediaStatus.textContent = 'Live camera active';
+    el.mediaStatus.style.color = '#4ade80';
+    el.btnStopMedia.classList.remove('hidden');
+    el.scenePills.forEach((b) => b.classList.remove('active'));
+  } catch (err) {
+    el.mediaStatus.textContent = `Camera unavailable: ${err.message || 'permission denied'}`;
+    el.mediaStatus.style.color = '#fbbf24';
+  }
+});
+
+el.inpPhoto.addEventListener('change', async () => {
+  const file = el.inpPhoto.files?.[0];
+  if (!file) return;
+  try {
+    await visionPreview.loadImageFile(file);
+    el.mediaStatus.textContent = `Photo: ${file.name}`;
+    el.mediaStatus.style.color = '#4ade80';
+    el.mediaStatus.classList.remove('hidden');
+    el.btnStopMedia.classList.remove('hidden');
+    el.scenePills.forEach((b) => b.classList.remove('active'));
+  } catch {
+    el.mediaStatus.textContent = 'Could not load image file.';
+    el.mediaStatus.style.color = '#fbbf24';
+    el.mediaStatus.classList.remove('hidden');
+  }
+  el.inpPhoto.value = '';
+});
+
+el.btnStopMedia.addEventListener('click', () => {
+  stopCustomMedia();
+  el.scenePills.forEach((b) => b.classList.toggle('active', +b.dataset.scene === currentSceneId));
+});
+
 function updateVisionUI() {
   const animal = ANIMAL_MAP[currentAnimalId];
   const leftAnimal = ANIMAL_MAP[currentLeftAnimalId];
@@ -367,6 +511,7 @@ function updateVisionUI() {
   el.ctrlComparePick.classList.toggle('hidden', !el.chkCompare.checked);
   el.visionLabels.classList.toggle('hidden', currentMode !== 'vision' || !el.chkCompare.checked);
   drawSpectrumCanvas(el.spectrumCanvas, animal);
+  refreshRadar();
 
   visionPreview.setLeftAnimal(leftAnimal);
   visionPreview.setParams({
@@ -384,6 +529,7 @@ function updateVisionUI() {
 
 el.scenePills.forEach((p) => {
   p.addEventListener('click', () => {
+    stopCustomMedia();
     currentSceneId = +p.dataset.scene;
     el.scenePills.forEach((b) => b.classList.toggle('active', b === p));
     updateVisionUI();
@@ -453,13 +599,13 @@ el.stimPresets.forEach((chip) => {
       if (presetKey === 'thump') setSensor('statolith');
       else if (presetKey === 'ripple') setSensor('hair');
       else if (presetKey === 'waggle') setSensor('bee');
+      else if (presetKey === 'speech') setSensor('human');
       else if (presetKey === 'bat') setSensor('moth');
     }
     updateHearingUI();
   });
 });
 
-// Moving freq slider manually exits preset mode cleanly
 el.slFreq.addEventListener('input', () => {
   hearingScene.setParams({ preset: 'manual' });
   el.stimPresets.forEach((c) => c.classList.toggle('active', c.dataset.preset === 'manual'));
@@ -474,6 +620,124 @@ el.btnAudio.addEventListener('click', () => {
   const on = hearingScene.toggleAudio();
   el.btnAudio.classList.toggle('active', on);
   el.btnAudio.textContent = on ? '■ Stop Demo Tone' : '♪ Play Demo Tone';
+});
+
+// ---------- Guided 8-Step Tour ----------
+function renderTour() {
+  const animal = ANIMALS[tourIdx];
+  el.tourStep.textContent = `${tourIdx + 1} / ${ANIMALS.length}`;
+  el.tourText.textContent = `${animal.name}: ${animal.tourBlurb}`;
+  el.tourPrev.disabled = tourIdx === 0;
+  el.tourNext.textContent = tourIdx === ANIMALS.length - 1 ? 'Restart ↺' : 'Next →';
+}
+
+function startTour() {
+  tourActive = true;
+  tourIdx = 0;
+  setMode('optics');
+  el.tourBar.classList.remove('hidden');
+  el.viewportHint.classList.add('faded');
+  selectAnimal(ANIMALS[0].id);
+  renderTour();
+}
+
+el.btnTour.addEventListener('click', startTour);
+el.tourClose.addEventListener('click', () => {
+  tourActive = false;
+  el.tourBar.classList.add('hidden');
+});
+el.tourPrev.addEventListener('click', () => {
+  if (tourIdx > 0) {
+    tourIdx--;
+    selectAnimal(ANIMALS[tourIdx].id);
+    renderTour();
+  }
+});
+el.tourNext.addEventListener('click', () => {
+  tourIdx = (tourIdx + 1) % ANIMALS.length;
+  selectAnimal(ANIMALS[tourIdx].id);
+  renderTour();
+});
+
+// ---------- Mini-Challenges Modal ----------
+function renderQuiz() {
+  const ch = CHALLENGES[quizIdx];
+  el.quizBadge.textContent = ch.badge;
+  el.quizScore.textContent = `Score: ${quizScore} / ${quizAnswered}`;
+  el.quizTitle.textContent = ch.title;
+  el.quizPrompt.textContent = ch.prompt;
+  el.quizFeedback.classList.add('hidden');
+  el.quizTry.classList.add('hidden');
+  el.quizTry.textContent = ch.actionLabel;
+  el.quizOptions.innerHTML = '';
+
+  ch.options.forEach((opt) => {
+    const b = document.createElement('button');
+    b.className = 'quiz-opt';
+    b.textContent = opt.label;
+    b.addEventListener('click', () => {
+      const all = el.quizOptions.querySelectorAll('.quiz-opt');
+      all.forEach((btn) => { btn.disabled = true; });
+      quizAnswered++;
+      if (opt.correct) {
+        quizScore++;
+        b.classList.add('correct');
+      } else {
+        b.classList.add('wrong');
+        ch.options.forEach((o, idx) => {
+          if (o.correct) all[idx].classList.add('correct');
+        });
+      }
+      el.quizScore.textContent = `Score: ${quizScore} / ${quizAnswered}`;
+      el.quizFeedback.textContent = ch.explain;
+      el.quizFeedback.classList.remove('hidden');
+      el.quizTry.classList.remove('hidden');
+    });
+    el.quizOptions.appendChild(b);
+  });
+}
+
+el.btnQuiz.addEventListener('click', () => {
+  renderQuiz();
+  el.quizBackdrop.classList.remove('hidden');
+});
+el.quizClose.addEventListener('click', () => el.quizBackdrop.classList.add('hidden'));
+el.quizBackdrop.addEventListener('click', (e) => {
+  if (e.target === el.quizBackdrop) el.quizBackdrop.classList.add('hidden');
+});
+el.quizNext.addEventListener('click', () => {
+  quizIdx = (quizIdx + 1) % CHALLENGES.length;
+  renderQuiz();
+});
+el.quizTry.addEventListener('click', () => {
+  const id = CHALLENGES[quizIdx].id;
+  el.quizBackdrop.classList.add('hidden');
+  if (id === 'flicker') {
+    currentLeftAnimalId = 'human';
+    el.selCompare.value = 'human';
+    selectAnimal('bee');
+    el.slStrobe.value = 120;
+    setMode('vision');
+  } else if (id === 'uv') {
+    currentSceneId = 1;
+    el.scenePills.forEach((b) => b.classList.toggle('active', +b.dataset.scene === 1));
+    currentLeftAnimalId = 'human';
+    el.selCompare.value = 'human';
+    selectAnimal('bee');
+    setMode('vision');
+  } else if (id === 'hearing') {
+    setMode('hearing');
+    el.stimPresets.forEach((c) => c.classList.toggle('active', c.dataset.preset === 'bat'));
+    hearingScene.setParams({ preset: 'bat' });
+    setSensor('moth');
+  } else if (id === 'focus') {
+    setMode('optics');
+    selectAnimal('octopus');
+    el.slFocus.value = 0.22;
+    el.valFocus.textContent = '0.22';
+    eyeScene.setParams({ focus: 0.22 });
+    refreshRetinaGraph();
+  }
 });
 
 // ---------- Resize Handling ----------
@@ -519,7 +783,6 @@ function animate() {
     el.hearingStatus.textContent = hearingScene.detected ? 'DETECTED' : 'BELOW';
     el.hearingStatus.style.color = hearingScene.detected ? '#4ade80' : '#94a3b8';
 
-    // Live oscilloscope + dynamic frequency readout during Bat Chirp FM sweep!
     drawOscilloscopeCanvas(
       el.scopeCanvas,
       hearingScene.scopeStim,
@@ -527,7 +790,7 @@ function animate() {
       hearingScene.scopeIdx,
       hearingScene.detected
     );
-    if (hearingScene.preset === 'bat') {
+    if (hearingScene.preset === 'bat' || hearingScene.preset === 'speech') {
       el.valFreq.textContent = formatFreq(hearingScene.liveFreq);
       drawTuningCanvas(
         el.tuningCanvas,

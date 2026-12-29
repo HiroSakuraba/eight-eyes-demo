@@ -43,6 +43,12 @@ export const SENSOR_INFO = {
     desc: 'Thin tympanal eardrum driven by far-field pressure waves (1/r decay). Greater wax moth detects up to ~300 kHz — try the Bat Chirp FM sweep preset!',
     threshold: 0.28,
   },
+  human: {
+    name: 'Human Ear (Cochlea)',
+    wave: 'pressure',
+    desc: 'Pressure-wave hearing (20 Hz – 20 kHz) via eardrum, ossicles, and spiral cochlea. Different frequencies excite distinct spots along the tonotopic spiral (low = apex, high = base).',
+    threshold: 0.26,
+  },
 };
 
 export const STIMULUS_PRESETS = {
@@ -50,6 +56,7 @@ export const STIMULUS_PRESETS = {
   thump:  { label: 'Predator Thump', freq: 38, amp: 1.05 },
   ripple: { label: 'Ripple Burst', freq: 200, amp: 0.95 },
   waggle: { label: 'Waggle Dance', freq: 275, amp: 0.90 },
+  speech: { label: 'Human Speech', freq: 1100, amp: 0.92 },
   bat:    { label: 'Bat Chirp', freq: 95000, amp: 1.05 },
 };
 
@@ -91,15 +98,22 @@ export function mothTympanalResponse(freq, amp) {
   return Math.exp(-((lf - best) ** 2) / (2 * bw * bw)) * amp * 1.1;
 }
 
+export function humanEarResponse(freq, amp) {
+  // Smooth log-frequency audiogram covering 20 Hz – 20 kHz, peaking around 2–4 kHz speech band
+  if (freq < 16 || freq > 22000) return 0.02 * amp;
+  const lf = Math.log10(freq);
+  const best = Math.log10(2600);
+  const bw = lf < best ? 0.95 : 0.48;
+  return Math.exp(-((lf - best) ** 2) / (2 * bw * bw)) * amp * 1.05;
+}
+
 export function evalSensorResponse(sensor, freq, amp, distance = 5.6, angleDeg = 0, waveMode = 'auto') {
   const effectiveWave = waveMode === 'auto' ? SENSOR_INFO[sensor].wave : waveMode;
-  // Normalize distance gain so default distance ≈ 5.6 matches base tuning curve
   const normD = Math.max(1.2, distance) / 5.6;
   const distGain = effectiveWave === 'particle'
-    ? Math.min(2.2, 1.0 / (normD * normD)) // steep 1/r^2 near-field falloff!
-    : Math.min(1.7, 1.0 / normD);           // slower 1/r pressure wave falloff
+    ? Math.min(2.2, 1.0 / (normD * normD))
+    : Math.min(1.7, 1.0 / normD);
 
-  // Directional cosine falloff for flow-axis hairs & antenna
   const angRad = (angleDeg * Math.PI) / 180;
   const dirGain = (sensor === 'hair' || sensor === 'bee')
     ? 0.25 + 0.75 * Math.abs(Math.cos(angRad))
@@ -111,6 +125,7 @@ export function evalSensorResponse(sensor, freq, amp, distance = 5.6, angleDeg =
     case 'statolith': base = statolithResponse(freq, amp); break;
     case 'bee':       base = beeAntennaResponse(freq, amp); break;
     case 'moth':      base = mothTympanalResponse(freq, amp); break;
+    case 'human':     base = humanEarResponse(freq, amp); break;
   }
   return base * distGain * dirGain;
 }
@@ -430,6 +445,43 @@ export class HearingScene {
     this.mothGroup.add(this.drumMesh);
     this.sensorRoot.add(this.mothGroup);
 
+    // 5. Human Ear / Tonotopic Spiral Cochlea (20 Hz – 20 kHz pressure wave!)
+    this.humanGroup = new THREE.Group();
+    this.cochleaNodes = [];
+    const spiralPts = [];
+    const nodeCount = 26;
+    for (let i = 0; i < nodeCount; i++) {
+      const t = i / (nodeCount - 1);
+      const ang = t * Math.PI * 4.4;
+      const rad = 1.38 * (1 - t * 0.74);
+      const x = Math.cos(ang) * rad;
+      const y = Math.sin(ang) * rad;
+      spiralPts.push(new THREE.Vector3(x, y, t * 0.42 - 0.21));
+      const nMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        emissive: 0x0f172a,
+        emissiveIntensity: 0.35,
+        roughness: 0.35,
+      });
+      const nMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11 - t * 0.035, 12, 10), nMat);
+      nMesh.position.set(x, y, t * 0.42 - 0.21);
+      this.humanGroup.add(nMesh);
+      this.cochleaNodes.push({ mesh: nMesh, mat: nMat, t }); // t=0 base (20 kHz), t=1 apex (20 Hz)
+    }
+    const curve = new THREE.CatmullRomCurve3(spiralPts);
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 64, 0.14, 12, false),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.22,
+        roughness: 0.2,
+      })
+    );
+    this.humanGroup.add(tube);
+    this.humanGroup.rotation.y = -0.35;
+    this.sensorRoot.add(this.humanGroup);
+
     this.setSensor(this.sensorMode);
   }
 
@@ -439,6 +491,7 @@ export class HearingScene {
     this.statoGroup.visible = mode === 'statolith';
     this.beeGroup.visible = mode === 'bee';
     this.mothGroup.visible = mode === 'moth';
+    this.humanGroup.visible = mode === 'human';
   }
 
   setParams({ freq, amp, distance, angleDeg, waveMode, preset }) {
@@ -512,6 +565,10 @@ export class HearingScene {
       const cyc = (t * 3.8) % 1.0;
       env = cyc < 0.55 ? 0.25 + 0.75 * Math.sin((cyc / 0.55) * Math.PI) : 0.08;
       f = 275;
+    } else if (this.preset === 'speech') {
+      const cyc = (t * 1.8) % 1.0;
+      env = 0.25 + 0.75 * Math.abs(Math.sin(t * 5.4));
+      f = 400 + 1800 * (0.5 + 0.5 * Math.sin(cyc * Math.PI * 2));
     } else if (this.preset === 'bat') {
       const cyc = (t * 2.6) % 1.0;
       // Realistic FM bat echolocation sweep 120 kHz → 40 kHz!
@@ -628,6 +685,18 @@ export class HearingScene {
       this.drumMat.uniforms.uAmp.value = Math.min(1.2, this.response);
       this.drumMat.uniforms.uFreqNorm.value = Math.max(0, Math.min(1, (Math.log10(Math.max(f, 5)) - 0.7) / 4.7));
       this.drumMat.uniforms.uDetected.value = this.detected ? 1.0 : 0.0;
+    } else if (this.sensorMode === 'human') {
+      // Tonotopic mapping: 20 kHz = base (t=0) → 20 Hz = apex (t=1)
+      const lf = Math.max(Math.log10(20), Math.min(Math.log10(20000), Math.log10(Math.max(f, 1))));
+      const targetT = 1.0 - (lf - Math.log10(20)) / (Math.log10(20000) - Math.log10(20));
+      for (const nd of this.cochleaNodes) {
+        const match = Math.exp(-((nd.t - targetT) ** 2) / 0.016) * (this.detected ? 1.0 : 0.15);
+        const s = 1.0 + match * 0.65 * Math.abs(respSample);
+        nd.mesh.scale.setScalar(s);
+        nd.mat.color.setHex(match > 0.35 ? 0x4ade80 : 0x334155);
+        nd.mat.emissive.setHex(match > 0.35 ? 0x16a34a : 0x0f172a);
+        nd.mat.emissiveIntensity = 0.25 + match * 1.1;
+      }
     }
   }
 
@@ -667,6 +736,7 @@ export function drawTuningCanvas(canvas, activeSensor, currentFreq, amp, distanc
     { id: 'statolith', color: '#38bdf8' },
     { id: 'hair', color: '#f472b6' },
     { id: 'bee', color: '#facc15' },
+    { id: 'human', color: '#fb923c' },
     { id: 'moth', color: '#a78bfa' },
   ];
 

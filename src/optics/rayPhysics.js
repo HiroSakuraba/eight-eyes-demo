@@ -99,11 +99,22 @@ function buildSources(separation) {
   ];
 }
 
+// Compute ray origin & direction for any lightMode ('points' | 'parallel' | 'dim')
+function makeRayOriginDir(src, aimX, aimY, lightMode) {
+  if (lightMode === 'parallel') {
+    // Parallel collimated beams tilted slightly by source height so focal planes pop clearly!
+    const tilt = -src.y * 0.14;
+    return { ox: -4.2, oy: aimY - tilt * (aimX + 4.2), dx: Math.cos(Math.atan(tilt)), dy: Math.sin(Math.atan(tilt)) };
+  }
+  const [dx, dy] = normalize2(aimX - src.x, aimY - src.y);
+  return { ox: src.x, oy: src.y, dx, dy };
+}
+
 // -----------------------------------------------------------------------------
 // 1. NAUTILUS — Pinhole camera eye
 // -----------------------------------------------------------------------------
 function traceNautilus(params) {
-  const { aperture, separation, rayCount } = params;
+  const { aperture, separation, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
   const wallX = -0.35;
   const halfGap = lerp(0.06, 0.72, aperture);
@@ -116,14 +127,14 @@ function traceNautilus(params) {
     for (let i = 0; i < rayCount; i++) {
       const f = rayCount === 1 ? 0 : (i / (rayCount - 1)) * 2 - 1;
       const aimY = f * targetSpan;
-      const [dx, dy] = normalize2(wallX - src.x, aimY - src.y);
-      const wallHit = intersectPlaneX(src.x, src.y, dx, dy, wallX);
+      const { ox, oy, dx, dy } = makeRayOriginDir(src, wallX, aimY, lightMode);
+      const wallHit = intersectPlaneX(ox, oy, dx, dy, wallX);
       if (!wallHit) continue;
 
       if (Math.abs(wallHit.y) > halfGap) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [wallHit.x, wallHit.y]],
+          points: [[ox, oy], [wallHit.x, wallHit.y]],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -139,7 +150,7 @@ function traceNautilus(params) {
         const ang = Math.atan2(retHit.y, retHit.x - retCx);
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [wallHit.x, wallHit.y], [retHit.x, retHit.y]],
+          points: [[ox, oy], [wallHit.x, wallHit.y], [retHit.x, retHit.y]],
           hitRetina: true,
           blocked: false,
           retinaCoord: clamp(ang / 1.0, -1, 1),
@@ -159,7 +170,7 @@ function traceNautilus(params) {
 // 2. ARK CLAM — Fan of dark shadow-sorting tubes
 // -----------------------------------------------------------------------------
 function traceArkClam(params) {
-  const { aperture, separation, rayCount } = params;
+  const { aperture, separation, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
   const cx = 2.15;
   const rOuter = 2.65;
@@ -185,10 +196,10 @@ function traceArkClam(params) {
       const aimAng = Math.PI + f * (fanHalf + 0.04);
       const ax = cx + Math.cos(aimAng) * rOuter;
       const ay = Math.sin(aimAng) * rOuter;
-      const [dx, dy] = normalize2(ax - src.x, ay - src.y);
+      const { ox, oy, dx, dy } = makeRayOriginDir(src, ax, ay, lightMode);
 
       const outerHit = intersectArc(
-        src.x, src.y, dx, dy, cx, 0, rOuter,
+        ox, oy, dx, dy, cx, 0, rOuter,
         (hx) => hx < cx
       );
       if (!outerHit) continue;
@@ -206,7 +217,7 @@ function traceArkClam(params) {
       if (matched < 0) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [outerHit.x, outerHit.y]],
+          points: [[ox, oy], [outerHit.x, outerHit.y]],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -240,7 +251,7 @@ function traceArkClam(params) {
         const coord = clamp((tube.theta - Math.PI) / fanHalf, -1, 1);
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [outerHit.x, outerHit.y], [floorHit.x, floorHit.y]],
+          points: [[ox, oy], [outerHit.x, outerHit.y], [floorHit.x, floorHit.y]],
           hitRetina: true,
           blocked: false,
           retinaCoord: coord,
@@ -250,7 +261,7 @@ function traceArkClam(params) {
       } else if (wallPt) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [outerHit.x, outerHit.y], wallPt],
+          points: [[ox, oy], [outerHit.x, outerHit.y], wallPt],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -269,7 +280,7 @@ function traceArkClam(params) {
 // 3. OCTOPUS — Spherical ball lens, moves forward/back to focus
 // -----------------------------------------------------------------------------
 function traceOctopus(params) {
-  const { aperture, separation, focus, rayCount } = params;
+  const { aperture, separation, focus, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
   const lensR = 0.86;
   // Effective index relative to seawater calibrated so focus=0.52 lands sharply on the retina
@@ -288,14 +299,14 @@ function traceOctopus(params) {
     for (let i = 0; i < rayCount; i++) {
       const f = rayCount === 1 ? 0 : (i / (rayCount - 1)) * 2 - 1;
       const aimY = f * aimSpan;
-      const [dx0, dy0] = normalize2(pupilX - src.x, aimY - src.y);
+      const { ox, oy, dx: dx0, dy: dy0 } = makeRayOriginDir(src, pupilX, aimY, lightMode);
 
-      const pHit = intersectPlaneX(src.x, src.y, dx0, dy0, pupilX);
+      const pHit = intersectPlaneX(ox, oy, dx0, dy0, pupilX);
       if (!pHit) continue;
       if (Math.abs(pHit.y) > pupilHalf) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [pHit.x, pHit.y]],
+          points: [[ox, oy], [pHit.x, pHit.y]],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -308,7 +319,7 @@ function traceOctopus(params) {
       if (t1 === null) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [pHit.x, pHit.y], [pHit.x + dx0 * 3, pHit.y + dy0 * 3]],
+          points: [[ox, oy], [pHit.x, pHit.y], [pHit.x + dx0 * 3, pHit.y + dy0 * 3]],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -338,7 +349,7 @@ function traceOctopus(params) {
         const ang = Math.atan2(retHit.y, retHit.x - retCx);
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [h1x, h1y], [h2x, h2y], [retHit.x, retHit.y]],
+          points: [[ox, oy], [h1x, h1y], [h2x, h2y], [retHit.x, retHit.y]],
           hitRetina: true,
           blocked: false,
           retinaCoord: clamp(ang / 0.95, -1, 1),
@@ -358,7 +369,7 @@ function traceOctopus(params) {
 // 4. HUMAN — Cornea (main refraction) + deformable crystalline lens
 // -----------------------------------------------------------------------------
 function traceHuman(params) {
-  const { aperture, separation, focus, rayCount } = params;
+  const { aperture, separation, focus, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
 
   // Globe center and retina
@@ -379,7 +390,6 @@ function traceHuman(params) {
   const lensX = -0.22;
   const lensHalfH = 0.66;
   const lensHalfThick = lerp(0.16, 0.34, focus);
-  // Radius of curvature decreases as lens bulges (focus increases)
   const frontR = lerp(1.55, 0.78, focus);
   const backR = lerp(1.38, 0.72, focus);
   const frontCx = lensX - lensHalfThick + frontR;
@@ -388,7 +398,7 @@ function traceHuman(params) {
   const nAir = 1.0;
   const nCornea = 1.376;
   const nAqueous = 1.336;
-  const nLens = lerp(1.48, 1.56, focus); // effective accommodation power
+  const nLens = lerp(1.48, 1.56, focus);
 
   const rays = [];
 
@@ -397,11 +407,11 @@ function traceHuman(params) {
     for (let i = 0; i < rayCount; i++) {
       const f = rayCount === 1 ? 0 : (i / (rayCount - 1)) * 2 - 1;
       const aimY = f * aimSpan;
-      const [dx0, dy0] = normalize2(irisX - src.x, aimY - src.y);
+      const { ox, oy, dx: dx0, dy: dy0 } = makeRayOriginDir(src, irisX, aimY, lightMode);
 
       // Hit cornea outer surface
       const c1 = intersectArc(
-        src.x, src.y, dx0, dy0, corneaCx, 0, corneaR,
+        ox, oy, dx0, dy0, corneaCx, 0, corneaR,
         (hx, hy) => hx < corneaCx - 0.1 && Math.abs(hy) < 0.86
       );
       if (!c1) continue;
@@ -415,7 +425,7 @@ function traceHuman(params) {
         (hx) => hx < corneaInCx
       );
       let px = c1.x, py = c1.y, d2 = d1;
-      const pts = [[src.x, src.y], [c1.x, c1.y]];
+      const pts = [[ox, oy], [c1.x, c1.y]];
       if (c2) {
         const [cn2x, cn2y] = normalize2(corneaInCx - c2.x, -c2.y);
         const refr = refract2(d1[0], d1[1], cn2x, cn2y, nCornea / nAqueous);
@@ -507,7 +517,7 @@ function traceHuman(params) {
 // 5. BEE — Apposition compound eye (each ommatidium isolates 1 direction)
 // -----------------------------------------------------------------------------
 function traceBee(params) {
-  const { aperture, separation, rayCount } = params;
+  const { aperture, separation, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
   const cx = 2.55;
   const rOuter = 2.75;
@@ -515,7 +525,6 @@ function traceBee(params) {
   const numOmmatidia = 13;
   const fanHalf = 0.86;
   const spacing = (fanHalf * 2) / (numOmmatidia - 1);
-  // Acceptance angle controlled by aperture slider
   const acceptCos = Math.cos(lerp(0.08, 0.28, aperture));
 
   const facets = [];
@@ -533,14 +542,13 @@ function traceBee(params) {
       const aimAng = Math.PI + f * fanHalf;
       const ax = cx + Math.cos(aimAng) * rOuter;
       const ay = Math.sin(aimAng) * rOuter;
-      const [dx, dy] = normalize2(ax - src.x, ay - src.y);
+      const { ox, oy, dx, dy } = makeRayOriginDir(src, ax, ay, lightMode);
 
-      const outerHit = intersectArc(src.x, src.y, dx, dy, cx, 0, rOuter, (hx) => hx < cx);
+      const outerHit = intersectArc(ox, oy, dx, dy, cx, 0, rOuter, (hx) => hx < cx);
       if (!outerHit) continue;
       let hitAng = Math.atan2(outerHit.y, outerHit.x - cx);
       if (hitAng < 0) hitAng += Math.PI * 2;
 
-      // Nearest ommatidium
       let best = 0;
       let bestDiff = Infinity;
       for (let k = 0; k < facets.length; k++) {
@@ -548,19 +556,17 @@ function traceBee(params) {
         if (d < bestDiff) { bestDiff = d; best = k; }
       }
       const facet = facets[best];
-      // Inward optical axis of this ommatidium
       const oxDir = -Math.cos(facet.theta);
       const oyDir = -Math.sin(facet.theta);
       const alignment = dot2(dx, dy, oxDir, oyDir);
 
       if (alignment >= acceptCos) {
-        // Facet lens focuses tightly onto its own rhabdom tip
         const rhabX = cx + Math.cos(facet.theta) * rInner;
         const rhabY = Math.sin(facet.theta) * rInner;
         activeFacets[best] += 1;
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [outerHit.x, outerHit.y], [rhabX, rhabY]],
+          points: [[ox, oy], [outerHit.x, outerHit.y], [rhabX, rhabY]],
           hitRetina: true,
           blocked: false,
           retinaCoord: clamp((facet.theta - Math.PI) / fanHalf, -1, 1),
@@ -568,14 +574,13 @@ function traceBee(params) {
           facetIdx: best,
         });
       } else {
-        // Off-axis ray absorbed by opaque pigment wall ~30% down the tube
         const stopR = rOuter - (rOuter - rInner) * 0.36;
         const [bx, by] = normalize2(dx * 0.8 + oxDir * 0.2, dy * 0.8 + oyDir * 0.2);
         const wallPt = intersectArc(outerHit.x, outerHit.y, bx, by, cx, 0, stopR, (hx) => hx < cx);
         rays.push({
           sourceIdx: src.idx,
           points: [
-            [src.x, src.y],
+            [ox, oy],
             [outerHit.x, outerHit.y],
             wallPt ? [wallPt.x, wallPt.y] : [outerHit.x + bx * 0.4, outerHit.y + by * 0.4],
           ],
@@ -597,7 +602,7 @@ function traceBee(params) {
 // 6. MOTH — Refracting superposition compound eye (wide clear zone)
 // -----------------------------------------------------------------------------
 function traceMoth(params) {
-  const { aperture, separation, rayCount, darkAdapted = true } = params;
+  const { aperture, separation, rayCount, darkAdapted = true, lightMode = 'points' } = params;
   const sources = buildSources(separation);
   const cx = 2.55;
   const rOuter = 2.90;
@@ -613,7 +618,6 @@ function traceMoth(params) {
     facets.push({ theta, halfAng: spacing * 0.46 });
   }
 
-  // How many adjacent facets contribute when dark-adapted
   const maxAcceptAngle = darkAdapted ? lerp(0.28, 0.72, aperture) : 0.14;
   const rays = [];
 
@@ -623,9 +627,9 @@ function traceMoth(params) {
       const aimAng = Math.PI + f * fanHalf;
       const ax = cx + Math.cos(aimAng) * rOuter;
       const ay = Math.sin(aimAng) * rOuter;
-      const [dx, dy] = normalize2(ax - src.x, ay - src.y);
+      const { ox, oy, dx, dy } = makeRayOriginDir(src, ax, ay, lightMode);
 
-      const outerHit = intersectArc(src.x, src.y, dx, dy, cx, 0, rOuter, (hx) => hx < cx);
+      const outerHit = intersectArc(ox, oy, dx, dy, cx, 0, rOuter, (hx) => hx < cx);
       if (!outerHit) continue;
       let hitAng = Math.atan2(outerHit.y, outerHit.x - cx);
       if (hitAng < 0) hitAng += Math.PI * 2;
@@ -637,9 +641,8 @@ function traceMoth(params) {
         if (d < bestDiff) { bestDiff = d; best = k; }
       }
       const facet = facets[best];
-      const axisAng = facet.theta + Math.PI; // inward radial angle
+      const axisAng = facet.theta + Math.PI;
       const inAng = Math.atan2(dy, dx);
-      // Angle difference relative to inward optical axis
       let relAng = inAng - (axisAng > Math.PI ? axisAng - Math.PI * 2 : axisAng);
       while (relAng > Math.PI) relAng -= Math.PI * 2;
       while (relAng < -Math.PI) relAng += Math.PI * 2;
@@ -650,7 +653,7 @@ function traceMoth(params) {
       if (Math.abs(relAng) > maxAcceptAngle) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [outerHit.x, outerHit.y], [coneX, coneY]],
+          points: [[ox, oy], [outerHit.x, outerHit.y], [coneX, coneY]],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -658,9 +661,6 @@ function traceMoth(params) {
         continue;
       }
 
-      // GRIN crystalline cone behaves like an afocal inverting telescope:
-      // reflects the incoming angle across the local radial axis so all rays
-      // from a distant point converge on the curved retina (R ≈ 0.5 * R_cone)!
       const outAng = (axisAng > Math.PI ? axisAng - Math.PI * 2 : axisAng) - relAng * 1.0;
       const odx = Math.cos(outAng);
       const ody = Math.sin(outAng);
@@ -674,7 +674,7 @@ function traceMoth(params) {
         if (ra < 0) ra += Math.PI * 2;
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [outerHit.x, outerHit.y], [coneX, coneY], [retHit.x, retHit.y]],
+          points: [[ox, oy], [outerHit.x, outerHit.y], [coneX, coneY], [retHit.x, retHit.y]],
           hitRetina: true,
           blocked: false,
           retinaCoord: clamp((ra - Math.PI) / fanHalf, -1, 1),
@@ -694,21 +694,19 @@ function traceMoth(params) {
 // 7. SCALLOP — Concave multilayer mirror (argentea) behind dual retinas
 // -----------------------------------------------------------------------------
 function traceScallop(params) {
-  const { aperture, separation, focus, rayCount } = params;
+  const { aperture, separation, focus, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
 
   const pupilX = -0.92;
   const pupilHalf = lerp(0.24, 0.88, aperture);
 
-  // Concave spherical mirror at the very back
   const mirrorVertexX = 2.15;
   const mirrorR = lerp(2.05, 3.10, focus);
   const mirrorCx = mirrorVertexX - mirrorR;
 
-  // Dual translucent retinas in front of the mirror (distal + proximal)
   const retCx = -0.25;
-  const retDistalR = 1.05;   // crosses axis at x = 0.80
-  const retProximalR = 1.38; // crosses axis at x = 1.13
+  const retDistalR = 1.05;
+  const retProximalR = 1.38;
 
   const rays = [];
 
@@ -717,14 +715,14 @@ function traceScallop(params) {
     for (let i = 0; i < rayCount; i++) {
       const f = rayCount === 1 ? 0 : (i / (rayCount - 1)) * 2 - 1;
       const aimY = f * aimSpan;
-      const [dx, dy] = normalize2(pupilX - src.x, aimY - src.y);
+      const { ox, oy, dx, dy } = makeRayOriginDir(src, pupilX, aimY, lightMode);
 
-      const pHit = intersectPlaneX(src.x, src.y, dx, dy, pupilX);
+      const pHit = intersectPlaneX(ox, oy, dx, dy, pupilX);
       if (!pHit) continue;
       if (Math.abs(pHit.y) > pupilHalf) {
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [pHit.x, pHit.y]],
+          points: [[ox, oy], [pHit.x, pHit.y]],
           hitRetina: false,
           blocked: true,
           retinaCoord: null,
@@ -732,18 +730,15 @@ function traceScallop(params) {
         continue;
       }
 
-      // Passes straight through translucent dual retinas to concave mirror
       const mHit = intersectArc(
         pHit.x, pHit.y, dx, dy, mirrorCx, 0, mirrorR,
         (hx, hy) => hx > 0.7 && Math.abs(hy) < 1.38
       );
       if (!mHit) continue;
 
-      // Inward mirror normal points toward mirrorCx
       const [nx, ny] = normalize2(mirrorCx - mHit.x, -mHit.y);
       const [rdx, rdy] = reflect2(dx, dy, nx, ny);
 
-      // Reflected ray converges back onto the distal retina
       const retHit = intersectArc(
         mHit.x + rdx * 0.002, mHit.y + rdy * 0.002, rdx, rdy, retCx, 0, retDistalR,
         (hx) => hx > retCx - 0.1
@@ -753,7 +748,7 @@ function traceScallop(params) {
         const ang = Math.atan2(retHit.y, retHit.x - retCx);
         rays.push({
           sourceIdx: src.idx,
-          points: [[src.x, src.y], [mHit.x, mHit.y], [retHit.x, retHit.y]],
+          points: [[ox, oy], [mHit.x, mHit.y], [retHit.x, retHit.y]],
           hitRetina: true,
           blocked: false,
           retinaCoord: clamp(ang / 0.9, -1, 1),
@@ -782,13 +777,12 @@ function traceScallop(params) {
 // 8. LOBSTER / CRAYFISH — Ring of square orthogonal mirror boxes (Vogt 1975)
 // -----------------------------------------------------------------------------
 function traceLobster(params) {
-  const { aperture, separation, rayCount } = params;
+  const { aperture, separation, rayCount, lightMode = 'points' } = params;
   const sources = buildSources(separation);
   const cx = 2.55;
   const rOuter = 2.90;
   const boxLen = lerp(0.55, 1.10, aperture);
   const rInner = rOuter - boxLen;
-  // Vogt (1975): curved superposition focal surface lies at ~half the box-ring radius
   const rRetina = (rOuter + rInner) * 0.25 + 0.14;
   const numBoxes = 13;
   const fanHalf = 0.88;
@@ -808,9 +802,9 @@ function traceLobster(params) {
       const aimAng = Math.PI + f * fanHalf;
       const ax = cx + Math.cos(aimAng) * rOuter;
       const ay = Math.sin(aimAng) * rOuter;
-      const [dx0, dy0] = normalize2(ax - src.x, ay - src.y);
+      const { ox: startX, oy: startY, dx: dx0, dy: dy0 } = makeRayOriginDir(src, ax, ay, lightMode);
 
-      const outerHit = intersectArc(src.x, src.y, dx0, dy0, cx, 0, rOuter, (hx) => hx < cx);
+      const outerHit = intersectArc(startX, startY, dx0, dy0, cx, 0, rOuter, (hx) => hx < cx);
       if (!outerHit) continue;
 
       let hitAng = Math.atan2(outerHit.y, outerHit.x - cx);
@@ -822,7 +816,6 @@ function traceLobster(params) {
         if (d < bestDiff) { bestDiff = d; best = k; }
       }
       const box = boxes[best];
-      // Define parallel flat silvered mirror walls for this box
       const ux = Math.cos(box.theta);
       const uy = Math.sin(box.theta);
       const vx = -uy;
@@ -834,7 +827,7 @@ function traceLobster(params) {
       const w2o = [cx + ux * rOuter - vx * halfW, uy * rOuter - vy * halfW];
       const w2i = [cx + ux * rInner - vx * halfW, uy * rInner - vy * halfW];
 
-      const pts = [[src.x, src.y], [outerHit.x, outerHit.y]];
+      const pts = [[startX, startY], [outerHit.x, outerHit.y]];
       let ox = outerHit.x, oy = outerHit.y, dx = dx0, dy = dy0;
 
       // Exact multi-bounce reflection inside the mirror box (up to 3 bounces)
