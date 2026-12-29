@@ -83,6 +83,15 @@ function makeRetinaBand(cx, radius, angHalf, segments, mat, depth = 1.2, facingR
   return mesh;
 }
 
+// Flat half-annular diaphragm collar sitting cleanly inside z <= 0 matching round shell cutaway
+function makeIrisCollar(xPos, rInner, rOuter, mat) {
+  const geo = new THREE.RingGeometry(rInner, rOuter, 32, 1, Math.PI * 0.5, Math.PI);
+  const mesh = new THREE.Mesh(geo, mat);
+  // x <= 0 in local XY maps to z <= 0 in world YZ via Ry(-PI/2)
+  mesh.rotation.y = -Math.PI * 0.5;
+  mesh.position.set(xPos, 0, 0);
+  return mesh;
+}
 // Extruded solid cross-section arc bar (flat thick cutaway lying on z in [-d/2, 0])
 function makeSectionArcBar(cx, cy, rIn, rOut, aMin, aMax, depth = 0.9, mat, segs = 28) {
   const shape = new THREE.Shape();
@@ -279,9 +288,12 @@ export class EyeScene {
     this.srcOrbB.add(new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: COLOR_B, transparent: true, opacity: 0.24 })));
     this.scene.add(this.srcOrbA, this.srcOrbB);
 
-    // Faint floor grid for 3D spatial grounding
-    const grid = new THREE.GridHelper(16, 16, 0x172033, 0x0b1220);
-    grid.position.y = -2.45;
+  // Faint floor grid for 3D spatial grounding (kept very subtle so it never crowds rays)
+    const grid = new THREE.GridHelper(16, 16, 0x162235, 0x0c1422);
+    grid.position.y = -3.05;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.28;
+    grid.material.depthWrite = false;
     this.scene.add(grid);
   }
 
@@ -374,21 +386,11 @@ export class EyeScene {
     // Glowing curved retina
     this.eyeGroup.add(makeRetinaBand(g.retCx, g.retR, 0.98, 24, this.mats.retina, 1.25, true));
 
-    // Pinhole aperture plates (upper & lower)
-    const wallH = 1.95 - g.halfGap;
-    const plateGeo = new THREE.BoxGeometry(0.16, wallH, 1.4);
-    const topP = new THREE.Mesh(plateGeo, this.mats.shellNautilus);
-    topP.position.set(g.wallX, g.halfGap + wallH * 0.5, -0.72);
-    const botP = new THREE.Mesh(plateGeo, this.mats.shellNautilus);
-    botP.position.set(g.wallX, -(g.halfGap + wallH * 0.5), -0.72);
-    this.eyeGroup.add(topP, botP);
+    // Curved cutaway pinhole diaphragm plate (fits cleanly inside shell curve at any 3D orbit angle)
+    this.eyeGroup.add(makeIrisCollar(g.wallX, g.halfGap, 2.02, this.mats.shellNautilus));
 
-    // Subtle glowing amber edges defining pinhole gap
-    const rimGeo = new THREE.BoxGeometry(0.18, 0.05, 1.42);
-    const rMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const rt = new THREE.Mesh(rimGeo, rMat); rt.position.set(g.wallX, g.halfGap, -0.72);
-    const rb = new THREE.Mesh(rimGeo, rMat); rb.position.set(g.wallX, -g.halfGap, -0.72);
-    this.eyeGroup.add(rt, rb);
+    // Subtle glowing amber half-ring defining pinhole gap
+    this.eyeGroup.add(makeIrisCollar(g.wallX, Math.max(0.01, g.halfGap - 0.025), g.halfGap + 0.03, new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide })));
 
     this._addLabel('Pinhole', g.wallX, 2.42, 0.1, '#fbbf24');
     this._addLabel('Retina', g.retCx + g.retR + 0.25, 1.88, 0.1, '#fbbf24');
@@ -431,12 +433,8 @@ export class EyeScene {
     // Glowing curved retina
     this.eyeGroup.add(makeRetinaBand(g.retCx, g.retR, 0.96, 26, this.mats.retina, 1.25, true));
 
-    // Iris diaphragm plates
-    const irisH = 1.65 - g.pupilHalf;
-    const pGeo = new THREE.BoxGeometry(0.12, irisH, 1.3);
-    const tI = new THREE.Mesh(pGeo, this.mats.iris); tI.position.set(g.pupilX, g.pupilHalf + irisH * 0.5, -0.68);
-    const bI = new THREE.Mesh(pGeo, this.mats.iris); bI.position.set(g.pupilX, -(g.pupilHalf + irisH * 0.5), -0.68);
-    this.eyeGroup.add(tI, bI);
+    // Curved cutaway iris diaphragm ring (cleanly matches the circular scleral cup)
+    this.eyeGroup.add(makeIrisCollar(g.pupilX, g.pupilHalf, 1.56, this.mats.iris));
 
     // Translucent spherical ball lens (cutaway hemisphere + front glass rim)
     const lensGeo = new THREE.SphereGeometry(g.lensR, 36, 28, Math.PI, Math.PI);
@@ -490,13 +488,9 @@ export class EyeScene {
     cornea.position.x = g.corneaCx;
     this.eyeGroup.add(cornea);
 
-    // Iris diaphragm
-    const irisH = 0.88 - g.pupilHalf;
-    if (irisH > 0.02) {
-      const iGeo = new THREE.BoxGeometry(0.08, irisH, 1.15);
-      const tI = new THREE.Mesh(iGeo, this.mats.iris); tI.position.set(g.irisX, g.pupilHalf + irisH * 0.5, -0.6);
-      const bI = new THREE.Mesh(iGeo, this.mats.iris); bI.position.set(g.irisX, -(g.pupilHalf + irisH * 0.5), -0.6);
-      this.eyeGroup.add(tI, bI);
+    // Curved cutaway iris diaphragm ring
+    if (g.pupilHalf < 0.86) {
+      this.eyeGroup.add(makeIrisCollar(g.irisX, g.pupilHalf, 0.90, this.mats.iris));
     }
 
     // Extruded biconvex deformable crystalline lens matching exact ray-tracer curvature
@@ -617,12 +611,8 @@ export class EyeScene {
     this.eyeGroup.add(makeRetinaBand(g.retCx, g.retDistalR, 0.85, 22, this.mats.retinaDual1, 1.25, true));
     this.eyeGroup.add(makeRetinaBand(g.retCx, g.retProximalR, 0.72, 22, this.mats.retinaDual2, 1.18, true));
 
-    // Pupil frame
-    const pH = 1.65 - g.pupilHalf;
-    const pGeo = new THREE.BoxGeometry(0.14, pH, 1.35);
-    const tp = new THREE.Mesh(pGeo, this.mats.scallopShell); tp.position.set(g.pupilX, g.pupilHalf + pH * 0.5, -0.7);
-    const bp = new THREE.Mesh(pGeo, this.mats.scallopShell); bp.position.set(g.pupilX, -(g.pupilHalf + pH * 0.5), -0.7);
-    this.eyeGroup.add(tp, bp);
+    // Curved cutaway pupil rim matching scallop cup
+    this.eyeGroup.add(makeIrisCollar(g.pupilX, g.pupilHalf, 1.48, this.mats.scallopShell));
 
     this._addLabel('Dual Retinas', 0.85, 1.98, 0.12, '#4ade80');
     this._addLabel('Argentea Mirror', g.mirrorVertexX + 0.05, -2.12, 0.12, '#7dd3fc');

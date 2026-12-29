@@ -109,9 +109,12 @@ export class HearingScene {
     this._buildParticles();
     this._buildSensors();
 
-    // Subtle floor reference grid
-    const grid = new THREE.GridHelper(18, 18, 0x1e293b, 0x0f172a);
-    grid.position.y = -2.4;
+    // Subtle floor reference grid (low opacity so sensor stays crisp)
+    const grid = new THREE.GridHelper(18, 18, 0x162235, 0x0c1422);
+    grid.position.y = -2.85;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.28;
+    grid.material.depthWrite = false;
     this.scene.add(grid);
 
     // Optional Web Audio tone generator

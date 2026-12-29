@@ -742,20 +742,36 @@ input[type="range"]::-webkit-slider-thumb:hover {
     gap: 8px;
     padding: 10px 12px;
   }
+  .brand {
+    min-width: 0;
+  }
+  .brand > div {
+    min-width: 0;
+  }
+  .brand h1 {
+    font-size: 0.92rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .brand .subtitle {
     display: none;
   }
   .mode-tabs {
     width: 100%;
     justify-content: space-between;
+    gap: 4px;
   }
   .mode-tab {
     flex: 1;
     justify-content: center;
-    padding: 6px 8px;
-    font-size: 0.72rem;
+    padding: 7px 6px;
+    font-size: 0.7rem;
     gap: 4px;
     white-space: nowrap;
+  }
+  .tab-icon {
+    display: none;
   }
   .workspace {
     grid-template-columns: 1fr;
@@ -768,6 +784,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
     border-right: none;
     border-bottom: 1px solid var(--border);
     padding: 8px 10px;
+    overflow: hidden;
   }
   .rail-heading {
     display: none;
@@ -775,13 +792,20 @@ input[type="range"]::-webkit-slider-thumb:hover {
   .animal-list {
     flex-direction: row;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     gap: 6px;
     padding-bottom: 2px;
   }
   .animal-btn {
     min-width: auto;
     flex-shrink: 0;
-    padding: 6px 10px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border-color: var(--border);
+    background: var(--surface);
+  }
+  .animal-name {
+    font-size: 0.78rem;
   }
   .animal-mech {
     display: none;
